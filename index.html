@@ -4,135 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>漂漂大亂鬥｜雙人對戰</title>
-  <script>
-    (() => {
-      const param = new URLSearchParams(window.location.search).get("scoutTheme");
-      const theme =
-        param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-      document.documentElement.setAttribute("data-theme", theme);
-    })();
-  </script>
-  <style>
-    :root {
-      color-scheme: light;
-      --cp-bg: #f7f4ef;
-      --cp-bg-elevated: #fcfbf8;
-      --cp-surface: #ffffff;
-      --cp-surface-soft: #f5f5f5;
-      --cp-border: #dedede;
-      --cp-border-strong: #919191;
-      --cp-text: #242424;
-      --cp-text-muted: #5c5c5c;
-      --cp-text-soft: #6f6f6f;
-      --cp-accent: #b11f4b;
-      --cp-accent-hover: #9a1a41;
-      --cp-accent-soft: rgba(177, 31, 75, 0.08);
-      --cp-accent-fg: #ffffff;
-      --cp-success: #16a34a;
-      --cp-danger: #dc2626;
-      --cp-warning: #f59e0b;
-      --cp-link: #0078d4;
-      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
-      --cp-overlay: rgba(255, 255, 255, 0.8);
-      --cp-panel: rgba(255, 255, 255, 0.86);
-      --cp-panel-strong: rgba(255, 255, 255, 0.96);
-      --cp-sheen: rgba(255, 255, 255, 0.55);
-      --cp-highlight: rgba(177, 31, 75, 0.12);
-    }
-    html[data-theme="dark"] {
-      color-scheme: dark;
-      --cp-bg: #3d3b3a;
-      --cp-bg-elevated: #343231;
-      --cp-surface: #292929;
-      --cp-surface-soft: #2e2e2e;
-      --cp-border: #474747;
-      --cp-border-strong: #5f5f5f;
-      --cp-text: #dedede;
-      --cp-text-muted: #919191;
-      --cp-text-soft: #b0b0b0;
-      --cp-accent: #fd8ea1;
-      --cp-accent-hover: #fb7b91;
-      --cp-accent-soft: rgba(253, 142, 161, 0.14);
-      --cp-accent-fg: #1a1a1a;
-      --cp-success: #4ade80;
-      --cp-danger: #f87171;
-      --cp-warning: #fbbf24;
-      --cp-link: #4da6ff;
-      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
-      --cp-overlay: rgba(41, 41, 41, 0.88);
-      --cp-panel: rgba(41, 41, 41, 0.72);
-      --cp-panel-strong: rgba(41, 41, 41, 0.96);
-      --cp-sheen: rgba(255, 255, 255, 0.04);
-      --cp-highlight: rgba(253, 142, 161, 0.12);
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--cp-bg); color: var(--cp-text); font-family: "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif; line-height: 1.5; }
-    button, select { font: inherit; }
-    button, select { min-height: 2.75rem; border: 1px solid var(--cp-border-strong); border-radius: 0.625rem; background: var(--cp-surface); color: var(--cp-text); }
-    button { cursor: pointer; }
-    button:hover { border-color: var(--cp-accent); }
-    button:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--cp-accent); outline-offset: 2px; }
-    .shell { max-width: 76rem; margin: auto; padding: 2rem 1rem 4rem; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.5rem; }
-    .eyebrow { color: var(--cp-accent); font-size: .8rem; font-weight: 700; letter-spacing: .12em; }
-    h1 { margin: .15rem 0; font-size: clamp(1.8rem, 1.2rem + 2vw, 2.6rem); }
-    h2, h3, p { margin-top: 0; }
-    .subtitle, .muted { color: var(--cp-text-muted); }
-    .subtitle { margin-bottom: 0; }
-    .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .controls select, .controls button { padding: .5rem .75rem; }
-    .controls button:disabled { opacity: .6; cursor: not-allowed; }
-    .setup-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-surface); }
-    .setup-tools[hidden] { display: none; }
-    .setup-tools select, .setup-tools button { padding: .4rem .7rem; }
-    .primary { background: var(--cp-accent); color: var(--cp-accent-fg); border-color: var(--cp-accent); font-weight: 700; }
-    .primary:hover { background: var(--cp-accent-hover); }
-    .status { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; padding: .9rem 1.1rem; margin-bottom: 1rem; border: 1px solid var(--cp-border); border-radius: 0.625rem; background: var(--cp-surface); }
-    .status p { margin: 0; }
-    .arena { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 32rem) minmax(7rem, 1fr); gap: 1rem; align-items: start; }
-    .panel, .board-panel, .guide { border: 1px solid var(--cp-border); border-radius: 1rem; background: var(--cp-surface); padding: 1rem; }
-    .panel h2 { font-size: 1rem; margin-bottom: .2rem; }
-    .panel p { font-size: .85rem; }
-    .reserve { display: flex; flex-direction: column; gap: .5rem; }
-    .reserve button { padding: .55rem; text-align: left; }
-    .reserve button[aria-pressed="true"] { border: 2px solid var(--cp-accent); background: var(--cp-accent-soft); }
-    .empty { color: var(--cp-text-muted); font-size: .85rem; }
-    .board-panel { background: var(--cp-bg-elevated); }
-    .board-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; font-size: .85rem; font-weight: 700; margin-bottom: .75rem; }
-    .board-area { position: relative; }
-    .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
-    .board.finished { opacity: .3; }
-    .result-overlay { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-    .result-overlay[hidden] { display: none; }
-    .result-message { max-width: 100%; padding: .75rem 1rem; border: 2px solid var(--cp-accent); border-radius: .625rem; background: var(--cp-surface); text-align: center; overflow-wrap: anywhere; }
-    .result-message p { margin: 0; }
-    .result-title { color: var(--cp-accent); font-size: clamp(1.4rem, 1rem + 1vw, 2rem); font-weight: 700; }
-    .cell { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .15rem; min-width: 0; min-height: 4.5rem; aspect-ratio: 1; padding: .3rem; background: var(--cp-surface); border: 1px solid var(--cp-border); }
-    .cell .symbol { display: grid; place-items: center; inline-size: min(100%, clamp(2.25rem, 2rem + 1vw, 3rem)); aspect-ratio: 1; border: 2px solid; border-radius: 50%; font-size: clamp(1.4rem, 1rem + 1vw, 2rem); line-height: 1; }
-    .cell .symbol.left { border-color: var(--cp-accent); }
-    .cell .symbol.right { border-color: var(--cp-link); }
-    .cell .piece-name { font-weight: 700; font-size: clamp(.75rem, .65rem + .35vw, .95rem); }
-    .cell .owner { font-size: .7rem; color: var(--cp-text-muted); }
-    .cell.selected { outline: 3px solid var(--cp-accent); outline-offset: -3px; background: var(--cp-accent-soft); }
-    .cell.target { border: 2px dashed var(--cp-accent); background: var(--cp-accent-soft); }
-    .cell.target::after { content: "可移動"; font-size: .7rem; color: var(--cp-accent); }
-    .cell.drop-target::after { content: "可配置"; }
-    .guide { margin-top: 1rem; }
-    .guide summary { cursor: pointer; font-weight: 700; }
-    .guide-content { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; padding-top: 1rem; }
-    .guide h3 { margin-bottom: .3rem; font-size: 1rem; }
-    .guide p { margin-bottom: .5rem; }
-    @media (max-width: 42rem) {
-      .shell { padding: 1rem .5rem 2rem; }
-      .arena { grid-template-columns: minmax(3.6rem, 1fr) minmax(0, 4fr) minmax(3.6rem, 1fr); gap: .25rem; }
-      .panel, .board-panel { padding: .4rem; }
-      .panel h2 { font-size: .8rem; }
-      .panel p, .reserve button, .empty { font-size: .72rem; overflow-wrap: anywhere; }
-      .board { gap: .25rem; }
-      .cell { min-height: 5.5rem; aspect-ratio: auto; }
-      .cell .owner, .cell.target::after { font-size: .6rem; }
-    }
-  </style>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main class="shell">
@@ -146,19 +19,21 @@
         <button class="primary" id="restart" type="button">開始新對局</button>
       </div>
     </header>
-    <div id="setup-tools" class="setup-tools" hidden>
-      <label for="setup-piece">放置棋子</label>
-      <select id="setup-piece">
-        <option value="left:leader">左方隊長</option><option value="left:whale">左方鯨魚</option><option value="left:dolphin">左方海豚</option><option value="left:turtle">左方烏龜</option><option value="left:gold">左方金烏龜</option>
-        <option value="right:leader">右方隊長</option><option value="right:whale">右方鯨魚</option><option value="right:dolphin">右方海豚</option><option value="right:turtle">右方烏龜</option><option value="right:gold">右方金烏龜</option>
-        <option value="empty">清空浮台</option>
-      </select>
-      <button id="clear-board" type="button">清空棋盤</button>
-      <button id="start-setup" class="primary" type="button">以此盤面開始</button>
-    </div>
+    <section id="setup-tools" class="setup-tools" aria-labelledby="setup-title" hidden>
+      <h2 id="setup-title">開局棋子</h2>
+      <p class="muted">拖曳棋子至浮台或夥伴區，或先選棋子再點目的地；拖回此區或選取後按「放回上方」可還原。雙方共用各兩個鯨魚、海豚及烏龜。</p>
+      <div class="setup-group"><span id="setup-left-label" class="setup-group-label">左方</span><div id="setup-left" class="setup-pieces" role="group" aria-labelledby="setup-left-label"></div></div>
+      <div class="setup-group"><span id="setup-right-label" class="setup-group-label">右方</span><div id="setup-right" class="setup-pieces" role="group" aria-labelledby="setup-right-label"></div></div>
+      <div class="setup-actions">
+        <button id="erase-cell" type="button" aria-pressed="false">清空浮台</button>
+        <button id="return-piece" type="button">放回上方</button>
+        <button id="clear-board" type="button">清空棋盤</button>
+        <button id="start-setup" class="primary" type="button">以此盤面開始</button>
+      </div>
+    </section>
     <div class="status" aria-live="polite" aria-atomic="true"><p id="status"></p><p id="hint" class="muted"></p></div>
     <div class="arena">
-      <aside class="panel"><h2>左方夥伴</h2><p class="muted">向右前進 →</p><div id="reserve-left" class="reserve"></div></aside>
+      <aside class="panel" data-reserve-side="left"><h2>左方夥伴</h2><p class="muted">向右前進 →</p><button id="reserve-target-left" type="button" hidden>放入左方夥伴區</button><div id="reserve-left" class="reserve"></div></aside>
       <section class="board-panel" aria-label="遊戲棋盤">
         <div class="board-head"><span>左方 →</span><span>← 右方</span></div>
         <div class="board-area">
@@ -168,231 +43,16 @@
           </div>
         </div>
       </section>
-      <aside class="panel"><h2>右方夥伴</h2><p class="muted">← 向左前進</p><div id="reserve-right" class="reserve"></div></aside>
+      <aside class="panel" data-reserve-side="right"><h2>右方夥伴</h2><p class="muted">← 向左前進</p><button id="reserve-target-right" type="button" hidden>放入右方夥伴區</button><div id="reserve-right" class="reserve"></div></aside>
     </div>
     <details class="guide"><summary>操作方式與規則</summary><div class="guide-content">
       <div><h3>如何操作</h3><p>選取己方角色，再選取標示的目標格；或選取側邊夥伴，再配置到空格。每回合只能行動一次。</p><p>按「上一步」可撤銷上一回合的行動；同一台裝置由雙方輪流操作，重新開始會清除目前對局。</p></div>
       <div><h3>移動方向</h3><p>隊長：八方向。鯨魚：斜向。海豚：上下左右。烏龜：向前；移動抵達敵方底線後強化，金烏龜不能斜向後退。</p></div>
       <div><h3>勝負與收編</h3><p>撞落對方隊長獲勝；隊長移至敵方底線後，若對手無法立即撞落隊長，就提前判定獲勝；否則須撐過對手一次行動。其他角色被撞落後成為對方夥伴，金烏龜會變回普通烏龜。</p><p>相同局面第三次出現為和局。</p></div>
-      <div><h3>開局設定</h3><p>選擇「設定初始盤面」，選取棋子後點擊浮台放置或覆蓋；也可以清空浮台。雙方各須有一名隊長，左方先手。</p><p>預設使用對稱配置：4 × 4 使用四種角色；4 × 3 使用鯨魚、隊長及烏龜。</p></div>
+      <div><h3>開局設定</h3><p>棋子可拖曳或選取後放到浮台與夥伴區，也可放回上方。兩方共用各兩個鯨魚、海豚及烏龜；隊長只能放在棋盤。雙方各須有一名隊長，左方先手。</p><p>預設使用對稱配置：4 × 4 使用四種角色；4 × 3 使用鯨魚、隊長及烏龜。</p></div>
     </div></details>
   </main>
-  <script id="game-engine">
-    (() => {
-      const other = side => side === 'left' ? 'right' : 'left';
-      const goal = side => side === 'left' ? 3 : 0;
-      function createGame(rows = 3) {
-        if (rows !== 3 && rows !== 4) throw new Error('棋盤只能是 4 × 3 或 4 × 4');
-        const types = rows === 4 ? ['whale', 'leader', 'dolphin', 'turtle'] : ['whale', 'leader', 'turtle'];
-        const board = Array.from({ length: rows }, (_, row) => [
-          { side: 'left', type: types[row] }, null, null, { side: 'right', type: types[row] }
-        ]);
-        const game = { rows, board, reserves: { left: [], right: [] }, turn: 'left', pending: null, result: null, history: {}, undoStack: [] };
-        game.history[positionKey(game)] = 1;
-        return game;
-      }
-      function startOpening(game) {
-        const leaders = { left: 0, right: 0 };
-        for (const row of game.board) for (const piece of row) {
-          if (piece?.type === 'leader') leaders[piece.side]++;
-        }
-        if (leaders.left !== 1 || leaders.right !== 1) return false;
-        game.turn = 'left';
-        game.pending = null;
-        game.result = null;
-        game.reserves = { left: [], right: [] };
-        game.history = { [positionKey(game)]: 1 };
-        game.undoStack = [];
-        return true;
-      }
-      function saveUndo(game) {
-        game.undoStack.push({
-          board: game.board.map(row => row.map(piece => piece ? { ...piece } : null)),
-          reserves: { left: [...game.reserves.left], right: [...game.reserves.right] },
-          turn: game.turn, pending: game.pending, result: game.result, history: { ...game.history }
-        });
-      }
-      function undo(game) {
-        const previous = game.undoStack.pop();
-        if (!previous) return false;
-        Object.assign(game, previous);
-        return true;
-      }
-      function positionKey(game) {
-        const board = game.board.map(row => row.map(piece => piece ? `${piece.side}:${piece.type}` : '-'));
-        return JSON.stringify([board, [...game.reserves.left].sort(), [...game.reserves.right].sort(), game.turn, game.pending]);
-      }
-      function legalMoves(game, row, col) {
-        const piece = game.board[row]?.[col];
-        if (game.result || !piece || piece.side !== game.turn) return [];
-        const forward = piece.side === 'left' ? 1 : -1;
-        const moves = [];
-        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-          if (!dr && !dc) continue;
-          const allowed = piece.type === 'leader' ||
-            (piece.type === 'whale' && dr !== 0 && dc !== 0) ||
-            (piece.type === 'dolphin' && Math.abs(dr) + Math.abs(dc) === 1) ||
-            (piece.type === 'turtle' && dr === 0 && dc === forward) ||
-            (piece.type === 'gold' && !(dr !== 0 && dc === -forward));
-          const r = row + dr, c = col + dc;
-          if (allowed && r >= 0 && r < game.rows && c >= 0 && c < 4 && game.board[r][c]?.side !== piece.side) moves.push([r, c]);
-        }
-        return moves;
-      }
-      function finishTurn(game, actor, action) {
-        if (!game.result && game.pending && game.pending !== actor) {
-          game.result = { winner: game.pending, reason: 'charge' };
-        }
-        const reachedGoal = !game.result && action.type === 'move' && action.piece.type === 'leader' && action.col === goal(actor);
-        if (reachedGoal) game.pending = actor;
-        game.turn = other(actor);
-        if (!game.result) {
-          const key = positionKey(game);
-          game.history[key] = (game.history[key] || 0) + 1;
-          if (game.history[key] >= 3) game.result = { winner: null, reason: 'repetition' };
-        }
-        if (!game.result && reachedGoal) {
-          const threatened = game.board.some((boardRow, row) => boardRow.some((piece, col) =>
-            piece?.side === game.turn && legalMoves(game, row, col).some(([r, c]) => r === action.row && c === action.col)
-          ));
-          if (!threatened) game.result = { winner: actor, reason: 'charge-safe' };
-        }
-      }
-      function move(game, fromRow, fromCol, row, col) {
-        if (!legalMoves(game, fromRow, fromCol).some(([r, c]) => r === row && c === col)) return false;
-        saveUndo(game);
-        const piece = game.board[fromRow][fromCol], target = game.board[row][col], actor = game.turn;
-        if (target) {
-          if (target.type === 'leader') game.result = { winner: actor, reason: 'capture' };
-          else game.reserves[actor].push(target.type === 'gold' ? 'turtle' : target.type);
-        }
-        game.board[fromRow][fromCol] = null;
-        game.board[row][col] = piece;
-        if (piece.type === 'turtle' && col === goal(actor)) piece.type = 'gold';
-        finishTurn(game, actor, { type: 'move', piece, row, col });
-        return true;
-      }
-      function drop(game, index, row, col) {
-        if (game.result || !Number.isInteger(index) || index < 0 || index >= game.reserves[game.turn].length || !Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= game.rows || col < 0 || col >= 4 || game.board[row][col]) return false;
-        saveUndo(game);
-        const actor = game.turn;
-        const [type] = game.reserves[actor].splice(index, 1);
-        game.board[row][col] = { side: actor, type };
-        finishTurn(game, actor, { type: 'drop' });
-        return true;
-      }
-      globalThis.PukaGame = { createGame, legalMoves, move, drop, undo, positionKey, startOpening };
-    })();
-  </script>
-  <script>
-    (() => {
-      const names = { leader: '隊長', whale: '鯨魚', dolphin: '海豚', turtle: '烏龜', gold: '金烏龜' };
-      const symbols = { leader: '♛', whale: '🐋', dolphin: '🐬', turtle: '🐢', gold: '🐢' };
-      const sides = { left: '左方', right: '右方' };
-      const board = document.getElementById('board');
-      const resultOverlay = document.getElementById('result-overlay');
-      const resultTitle = document.getElementById('result-title');
-      const resultReason = document.getElementById('result-reason');
-      const status = document.getElementById('status');
-      const hint = document.getElementById('hint');
-      const size = document.getElementById('size');
-      const undoButton = document.getElementById('undo');
-      const setupTools = document.getElementById('setup-tools');
-      const setupPiece = document.getElementById('setup-piece');
-      let game = PukaGame.createGame(Number(size.value)), selected = null, editing = false, setupError = '';
-
-      function render(focusId) {
-        setupTools.hidden = !editing;
-        undoButton.disabled = editing || !game.undoStack.length;
-        if (editing) {
-          status.textContent = setupError || '設定初始盤面';
-          hint.textContent = '選擇棋子後點擊浮台，雙方各需一名隊長。';
-        } else if (game.result) {
-          status.textContent = game.result.winner ? `${sides[game.result.winner]}獲勝！` : '和局！';
-          hint.textContent = { capture: '隊長落水', charge: '隊長成功守住敵方底線', 'charge-safe': '隊長抵達敵方底線，對手無法立即撞落', repetition: '相同局面出現三次' }[game.result.reason];
-        } else {
-          status.textContent = `${sides[game.turn]}的回合`;
-          hint.textContent = game.pending ? `${sides[game.pending]}隊長已抵達底線，請阻止對方！` : selected ? '選擇標示的目標，或再次選取以取消。' : '選擇己方角色或夥伴開始行動。';
-        }
-        const finished = !editing && !!game.result;
-        board.classList.toggle('finished', finished);
-        resultOverlay.hidden = !finished;
-        resultTitle.textContent = finished ? status.textContent : '';
-        resultReason.textContent = finished ? hint.textContent : '';
-        const targets = selected?.kind === 'board' ? PukaGame.legalMoves(game, selected.row, selected.col) : [];
-        board.replaceChildren();
-        game.board.forEach((row, r) => row.forEach((piece, c) => {
-          const button = document.createElement('button');
-          button.type = 'button'; button.className = 'cell'; button.id = `cell-${r}-${c}`;
-          const isSelected = selected?.kind === 'board' && selected.row === r && selected.col === c;
-          const target = targets.some(([tr, tc]) => tr === r && tc === c) || (selected?.kind === 'reserve' && !piece);
-          if (isSelected) button.classList.add('selected');
-          if (target) button.classList.add('target');
-          if (target && selected?.kind === 'reserve') button.classList.add('drop-target');
-          button.setAttribute('aria-label', `第 ${r + 1} 列第 ${c + 1} 欄，${piece ? `${sides[piece.side]}${names[piece.type]}` : '空浮台'}${editing ? '，點擊設定' : target ? '，可行動' : ''}`);
-          button.setAttribute('aria-pressed', String(isSelected));
-          if (piece) {
-            const symbol = document.createElement('span'); symbol.className = `symbol ${piece.side}`; symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = symbols[piece.type];
-            const label = document.createElement('span'); label.className = 'piece-name'; label.textContent = names[piece.type];
-            const owner = document.createElement('span'); owner.className = 'owner'; owner.textContent = sides[piece.side];
-            button.append(symbol, label, owner);
-          }
-          button.addEventListener('click', () => selectCell(r, c));
-          board.append(button);
-        }));
-        for (const side of ['left', 'right']) {
-          const reserve = document.getElementById(`reserve-${side}`);
-          reserve.replaceChildren();
-          if (!game.reserves[side].length) { const empty = document.createElement('span'); empty.className = 'empty'; empty.textContent = '暫無夥伴'; reserve.append(empty); }
-          game.reserves[side].forEach((type, index) => {
-            const button = document.createElement('button'); button.type = 'button'; button.id = `reserve-${side}-${index}`;
-            button.textContent = `${symbols[type]} ${names[type]}`;
-            button.setAttribute('aria-label', `${sides[side]}夥伴 ${names[type]} ${index + 1}`);
-            button.setAttribute('aria-pressed', String(selected?.kind === 'reserve' && selected.index === index && game.turn === side));
-            button.disabled = editing || !!game.result || game.turn !== side;
-            button.addEventListener('click', () => { selected = selected?.kind === 'reserve' && selected.index === index ? null : { kind: 'reserve', index }; render(button.id); });
-            reserve.append(button);
-          });
-        }
-        if (focusId) document.getElementById(focusId)?.focus();
-      }
-      function selectCell(row, col) {
-        if (editing) {
-          const [side, type] = setupPiece.value.split(':');
-          game.board[row][col] = side === 'empty' ? null : { side, type };
-          setupError = '';
-          render(`cell-${row}-${col}`);
-          return;
-        }
-        if (game.result) return;
-        const piece = game.board[row][col];
-        if (selected?.kind === 'board' && PukaGame.move(game, selected.row, selected.col, row, col)) selected = null;
-        else if (selected?.kind === 'reserve' && PukaGame.drop(game, selected.index, row, col)) selected = null;
-        else if (piece?.side === game.turn) selected = selected?.kind === 'board' && selected.row === row && selected.col === col ? null : { kind: 'board', row, col };
-        render(`cell-${row}-${col}`);
-      }
-      document.getElementById('setup').addEventListener('click', () => {
-        if (!window.confirm('設定初始盤面會清除目前的對局，是否繼續？')) return;
-        game = PukaGame.createGame(Number(size.value)); selected = null; editing = true; setupError = ''; render();
-      });
-      document.getElementById('clear-board').addEventListener('click', () => {
-        game.board.forEach(row => row.fill(null)); setupError = ''; render();
-      });
-      document.getElementById('start-setup').addEventListener('click', () => {
-        if (!PukaGame.startOpening(game)) { setupError = '無法開始：雙方必須各有一名隊長。'; render(); return; }
-        editing = false; setupError = ''; render('cell-0-0');
-      });
-      undoButton.addEventListener('click', () => {
-        if (editing || !PukaGame.undo(game)) return;
-        selected = null;
-        render(game.undoStack.length ? 'undo' : 'cell-0-0');
-      });
-      document.getElementById('restart').addEventListener('click', () => {
-        if (!window.confirm('開始新對局會清除目前的盤面，是否繼續？')) return;
-        game = PukaGame.createGame(Number(size.value)); selected = null; editing = false; setupError = ''; render();
-      });
-      render();
-    })();
-  </script>
+  <script src="game-engine.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

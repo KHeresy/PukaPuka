@@ -4,11 +4,9 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
 
-const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
-const source = html.match(/<script id="game-engine">([\s\S]*?)<\/script>/);
-assert.ok(source, 'game engine script exists');
+const source = readFileSync(join(__dirname, '..', 'game-engine.js'), 'utf8');
 const context = vm.createContext({});
-vm.runInContext(source[1], context);
+vm.runInContext(source, context);
 const { createGame, legalMoves, move, drop, undo, positionKey, startOpening } = context.PukaGame;
 
 function empty(rows = 4) {
@@ -43,15 +41,43 @@ test('custom openings require exactly one leader per side and record the edited 
   game.board[2][2] = { side: 'right', type: 'leader' };
   game.board[0][2] = { side: 'left', type: 'leader' };
   assert.equal(startOpening(game), false);
-  game.board[0][2] = { side: 'left', type: 'gold' };
+  game.board[0][2] = { side: 'left', type: 'whale' };
   game.turn = 'right';
   game.pending = 'right';
   game.reserves.left.push('turtle');
   assert.equal(startOpening(game), true);
   assert.equal(game.turn, 'left');
   assert.equal(game.pending, null);
-  assert.equal(game.reserves.left.length, 0);
+  assert.equal(game.reserves.left[0], 'turtle');
   assert.equal(game.history[positionKey(game)], 1);
+});
+
+test('custom openings limit shared inventory across board and reserves', () => {
+  for (const type of ['whale', 'dolphin', 'turtle']) {
+    const game = empty(3);
+    game.board[0][0] = { side: 'left', type: 'leader' };
+    game.board[2][3] = { side: 'right', type: 'leader' };
+    game.board[0][1] = { side: 'left', type };
+    game.board[1][1] = { side: 'right', type };
+    assert.equal(startOpening(game), true, type);
+    game.board[1][1].side = 'left';
+    assert.equal(startOpening(game), true, `two ${type} on one side`);
+    game.reserves.left.push(type);
+    assert.equal(startOpening(game), false, type);
+    game.board[1][1] = null;
+    assert.equal(startOpening(game), true, type);
+    assert.equal(game.reserves.left[0], type);
+    game.reserves.right.push(type);
+    assert.equal(startOpening(game), false, type);
+  }
+  const game = empty(3);
+  game.board[0][0] = { side: 'left', type: 'leader' };
+  game.board[2][3] = { side: 'right', type: 'leader' };
+  game.board[0][1] = { side: 'left', type: 'gold' };
+  assert.equal(startOpening(game), false);
+  game.board[0][1] = null;
+  game.reserves.left.push('leader');
+  assert.equal(startOpening(game), false);
 });
 
 test('movement directions, bounds and friendly pieces', () => {
