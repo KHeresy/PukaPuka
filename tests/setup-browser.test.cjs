@@ -163,7 +163,39 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       throw new Error(`Simulation did not finish: ${await simulationStatus()}`);
     };
     assert.equal(await evaluate("document.querySelector('#simulation-live').checked"), false);
-    assert.deepEqual(await evaluate("Array.from(document.querySelector('#simulation-depth').options, option => Number(option.value))"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('#simulation-depth').options, option => Number(option.value))"), Array.from({ length: 50 }, (_, index) => index + 1));
+    assert.equal(await evaluate("document.querySelector('#simulation-depth').value"), '3');
+    assert.equal(await evaluate("document.querySelector('#simulation-nodes').value"), '30000');
+    assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), true);
+    await evaluate("document.querySelector('#simulation-depth').value = '50'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已達 30000 個節點上限/), /已完成 \d+ 步/, 'A real 50-ply request reports the last completed depth at the node limit');
+    assert.ok(await evaluate("document.querySelectorAll('#simulation-results li').length") > 0);
+    assert.match(await evaluate("document.querySelector('#simulation-time').textContent"), /^搜尋時間：\d+\.\d{2} 秒$/);
+    await evaluate("document.querySelector('#simulation-nodes').value = '40000'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已達 40000 個節點上限/), /搜尋 40000 個節點/, 'A budget above the former limit is honored');
+    await evaluate("document.querySelector('#simulation-nodes').value = '100'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), true, 'Changing the node limit clears the previous timer');
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已達 100 個節點上限/), /搜尋 100 個節點/);
+    const elapsed = await evaluate("document.querySelector('#simulation-time').textContent");
+    await pause(350);
+    assert.equal(await evaluate("document.querySelector('#simulation-time').textContent"), elapsed, 'Elapsed time stops when the search finishes');
+    await evaluate("document.querySelector('#simulation-nodes').value = '1'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已達 1 個節點上限/), /搜尋 1 個節點/, 'Node count is shown even without a completed depth');
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0);
+    for (const invalid of ['', '0', '-1', '1.5', '9007199254740992']) {
+      await evaluate(`document.querySelector('#simulation-nodes').value = ${JSON.stringify(invalid)}; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))`);
+      await click('#simulation-run');
+      assert.match(await simulationStatus(), /節點上限必須為/);
+      assert.equal(await evaluate("document.querySelector('#simulation-nodes').getAttribute('aria-invalid')"), 'true');
+      assert.equal(await evaluate('document.activeElement.id'), 'simulation-nodes');
+      assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), true);
+    }
+    await evaluate("document.querySelector('#simulation-nodes').value = '30000'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('input')); document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    assert.equal(await evaluate("document.querySelector('#simulation-nodes').getAttribute('aria-invalid')"), 'false');
     await evaluate("document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
     await waitForSimulation(/已完成 2 步.*模擬完成/);
@@ -193,6 +225,13 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#undo');
     await click('#simulation-live');
     await waitForSimulation(/已完成 2 步.*模擬完成/);
+    await evaluate("document.querySelector('#simulation-depth').value = '50'; document.querySelector('#simulation-nodes').value = '100'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    assert.match(await waitForSimulation(/已達 100 個節點上限/), /搜尋 100 個節點/, 'Changing the budget restarts live simulation');
+    await evaluate("document.querySelector('#simulation-nodes').value = '0'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    assert.match(await simulationStatus(), /節點上限必須為/);
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0, 'An invalid live budget clears old scores');
+    await evaluate("document.querySelector('#simulation-nodes').value = '30000'; document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    await waitForSimulation(/已完成 2 步.*模擬完成/);
     await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     await waitForSimulation(/已完成 1 步.*模擬完成/);
     await click('#cell-1-1');
@@ -206,11 +245,15 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await evaluate(`window.originalWorker = window.Worker;
       window.Worker = class { postMessage() { window.staleWorker = this; } terminate() {} }`);
     await click('#simulation-run');
+    const runningTime = await evaluate("document.querySelector('#simulation-time').textContent");
+    await pause(350);
+    assert.notEqual(await evaluate("document.querySelector('#simulation-time').textContent"), runningTime, 'Elapsed time updates during a search');
     await evaluate("document.querySelector('#cell-1-1').focus(); window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
     assert.equal(await evaluate('document.activeElement.id'), 'cell-1-1', 'Publishing scores preserves keyboard focus');
     assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), '-99999');
     await evaluate("document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Changing depth clears old scores');
+    assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), true, 'Cancellation clears elapsed time');
     await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
     await evaluate("window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
@@ -221,6 +264,11 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0);
     await click('#undo');
     await evaluate("window.Worker = class { constructor() { throw new Error('unavailable'); } }");
+    await evaluate("document.querySelector('#simulation-depth').value = '50'; document.querySelector('#simulation-nodes').value = '100'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已達 100 個節點上限/), /主執行緒分段.*搜尋 100 個節點/);
+    assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), false);
+    await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-nodes').value = '30000'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
     assert.match(await waitForSimulation(/已完成 1 步.*模擬完成/), /主執行緒分段/);
     await evaluate('window.Worker = window.originalWorker');
@@ -607,9 +655,10 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.equal(await evaluate("document.querySelector('#reserve-left-0 .simulation-score')"), null);
     await click('#reserve-left-1');
     await evaluate(`window.Worker = class { postMessage(data) { window.scoreWorker = this; window.scoreRequest = data; } terminate() {} }`);
-    await evaluate("document.querySelector('#simulation-depth').value = '10'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await evaluate("document.querySelector('#simulation-depth').value = '50'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
-    assert.equal(await evaluate('window.scoreRequest.depth'), 10, 'Selected 10-ply depth is sent to the worker');
+    assert.equal(await evaluate('window.scoreRequest.depth'), 50, 'Selected 50-ply depth is sent to the worker');
+    assert.equal(await evaluate('window.scoreRequest.maxNodes'), 30000, 'Selected node budget is sent to the worker');
     await evaluate(`window.scoreWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [
       { action: { kind: 'move', piece: 'leader', fromRow: 1, fromCol: 0, row: 0, col: 0 }, score: -99999 },
       { action: { kind: 'drop', piece: 'whale', index: 0, row: 0, col: 1 }, score: 99999 }

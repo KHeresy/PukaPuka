@@ -139,7 +139,7 @@ test('node limits retain only a complete iteration and no legal actions are expl
   assert.equal(limited.status, 'limit');
   assert.equal(limited.depth, 1);
   assert.equal(limited.scores.length, count);
-  const deepLimited = finish(game, 10, count + 1);
+  const deepLimited = finish(game, 50, count + 1);
   assert.equal(deepLimited.status, 'limit');
   assert.equal(deepLimited.depth, 1);
   assert.equal(deepLimited.scores.length, count);
@@ -161,18 +161,23 @@ test('node limits retain only a complete iteration and no legal actions are expl
   assert.equal(stopped.status, 'no-moves');
   assert.equal(stopped.depth, 1);
   assert.equal(stopped.scores.length, search.actions(blockedOpponent).length);
-  assert.throws(() => finish(game, 0), /1 至 10/);
-  assert.throws(() => finish(game, 11), /1 至 10/);
+  assert.throws(() => finish(game, 0), /1 至 50/);
+  assert.throws(() => finish(game, 51), /1 至 50/);
+  assert.throws(() => finish(game, 1.5), /1 至 50/);
+  for (const invalid of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN]) {
+    assert.throws(() => finish(game, 1, invalid), /節點上限/);
+  }
+  assert.equal(finish(game, 1, Number.MAX_SAFE_INTEGER).status, 'complete');
 });
 
-test('search accepts and completes a 10-ply request', () => {
+test('search accepts and completes a 50-ply request', () => {
   const game = empty();
   game.board = Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => ({ side: 'left', type: 'turtle' })));
   game.board[0][0] = { side: 'left', type: 'leader' };
   game.board[2][3] = { side: 'right', type: 'leader' };
-  const result = finish(game, 10);
+  const result = finish(game, 50);
   assert.equal(result.status, 'complete');
-  assert.equal(result.depth, 10);
+  assert.equal(result.depth, 50);
   assert.equal(result.scores.length, 1);
   assert.equal(result.scores[0].score, 99999);
 });

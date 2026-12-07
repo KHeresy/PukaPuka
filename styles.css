@@ -148,6 +148,7 @@
     .simulation-settings label { font-weight: 700; }
     .simulation-settings input { accent-color: var(--cp-accent); }
     .simulation-settings select, .simulation-settings button { padding: .5rem .75rem; }
+    .simulation-settings input[type="number"] { width: 10rem; max-width: 100%; min-height: 2.75rem; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); color: var(--cp-text); }
     .simulation-panel p { margin: .5rem 0; }
     .simulation-panel ol { margin: .5rem 0 0; padding-left: 1.5rem; }
     .simulation-panel li { overflow-wrap: anywhere; }

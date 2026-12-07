@@ -2,7 +2,7 @@ importScripts('game-engine.js', 'simulation-search.js');
 
 self.onmessage = ({ data }) => {
   try {
-    const search = PukaSearch.search(data.game, data.depth);
+    const search = PukaSearch.search(data.game, data.depth, data.maxNodes);
     let result;
     do {
       result = search.next();

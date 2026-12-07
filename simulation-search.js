@@ -48,8 +48,8 @@
   }
 
   function* search(source, depth, maxNodes = 30000) {
-    if (!Number.isInteger(depth) || depth < 1 || depth > 10) throw new RangeError('模擬步數必須為 1 至 10。');
-    if (!Number.isInteger(maxNodes) || maxNodes < 1) throw new RangeError('搜尋節點上限必須是正整數。');
+    if (!Number.isInteger(depth) || depth < 1 || depth > 50) throw new RangeError('模擬步數必須為 1 至 50。');
+    if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new RangeError('搜尋節點上限必須是安全的正整數。');
     const game = {
       rows: source.rows, board: source.board.map(row => row.map(piece => piece && { ...piece })),
       reserves: { left: [...source.reserves.left], right: [...source.reserves.right] },
