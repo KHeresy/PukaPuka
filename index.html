@@ -45,14 +45,37 @@
       </section>
       <aside class="panel" data-reserve-side="right"><h2>右方夥伴</h2><p class="muted">← 向左前進</p><button id="reserve-target-right" type="button" hidden>放入右方夥伴區</button><div id="reserve-right" class="reserve"></div></aside>
     </div>
+    <details id="position-panel" class="position-panel">
+      <summary>局面編碼</summary>
+      <div class="position-content">
+      <label for="current-position">目前局面（可選取複製）</label>
+      <textarea id="current-position" rows="2" readonly spellcheck="false"></textarea>
+      <details id="position-import" class="position-import">
+        <summary>貼上局面編碼</summary>
+      <form id="position-form" aria-labelledby="position-import-title" novalidate>
+        <label id="position-import-title" for="position-input">貼上局面編碼</label>
+        <p id="position-help" class="muted">格式：PUKA1- 加上 32 個十六進位字元（16 bytes，可含空白或換行）。包含棋盤、夥伴、行動方與衝鋒／勝負狀態，不含歷史；載入會清除撤銷與三次重複紀錄，從此局面重新計數。</p>
+        <p id="opening-import-help" class="muted">「貼上至開局設定」只取棋盤與夥伴，改為左方先手並清除衝鋒／勝負狀態；不支援金烏龜，雙方隊長可於開始前補齊。</p>
+        <textarea id="position-input" name="position" rows="2" required maxlength="256" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" aria-describedby="position-help opening-import-help"></textarea>
+        <p id="position-error" class="position-error" hidden></p>
+        <div class="position-actions">
+          <button id="load-position" class="primary" type="submit">載入局面</button>
+          <button id="import-opening" type="submit">貼上至開局設定</button>
+        </div>
+      </form>
+      </details>
+      <p id="position-message" class="muted" role="status" aria-atomic="true"></p>
+      </div>
+    </details>
     <details class="guide"><summary>操作方式與規則</summary><div class="guide-content">
       <div><h3>如何操作</h3><p>本回合可移動棋子的平台會以綠底及雙線邊框標示。選取己方角色或側邊夥伴後，綠底及虛線邊框表示可移動或配置的目標。每回合只能行動一次。</p><p>按「上一步」可撤銷上一回合的行動；同一台裝置由雙方輪流操作，重新開始會清除目前對局。</p></div>
       <div><h3>移動方向</h3><p>浮台邊緣的黃線標示棋子的移動方向，四角斜線表示斜向；棋盤外或被己方棋子擋住的方向也會顯示，實際可行動位置請看選取後的綠底。</p><p>隊長：八方向。鯨魚：斜向。海豚：上下左右。烏龜：向前；移動抵達敵方底線後強化，金烏龜不能斜向後退。</p></div>
       <div><h3>勝負與收編</h3><p>撞落對方隊長獲勝；隊長移至敵方底線後，若對手無法立即撞落隊長，就提前判定獲勝；否則須撐過對手一次行動。其他角色被撞落後成為對方夥伴，金烏龜會變回普通烏龜。</p><p>相同局面第三次出現為和局。</p></div>
-      <div><h3>開局設定</h3><p>棋子可拖曳或選取後放到浮台與夥伴區，也可放回上方。兩方共用各兩個鯨魚、海豚及烏龜；隊長只能放在棋盤。雙方各須有一名隊長，左方先手。</p><p>預設使用對稱配置：4 × 4 使用四種角色；4 × 3 使用鯨魚、隊長及烏龜。</p></div>
+      <div><h3>開局設定</h3><p>棋子可拖曳或選取後放到浮台與夥伴區，也可放回上方。兩方共用各兩個鯨魚、海豚及烏龜；隊長只能放在棋盤。雙方各須有一名隊長，左方先手。</p><p>預設 4 × 3 棋盤的烏龜相對放在中央；4 × 4 的棋子則放在雙方底線。</p></div>
     </div></details>
   </main>
   <script src="game-engine.js"></script>
+  <script src="position-codec.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

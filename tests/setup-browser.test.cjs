@@ -150,20 +150,22 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.ok(['light', 'dark'].includes(await evaluate("document.documentElement.getAttribute('data-theme')")), 'External theme script loaded');
     await evaluate('window.confirm = () => true');
     const movableCells = () => evaluate("Array.from(document.querySelectorAll('#board .movable'), cell => cell.id)");
-    assert.deepEqual(await movableCells(), ['cell-0-0', 'cell-1-0', 'cell-2-0']);
-    assert.match(await label('#cell-0-0'), /可移動/);
+    const defaultPosition = 'PUKA1-02804169037000000000000001000000';
+    assert.equal(await evaluate("document.querySelector('#current-position').value"), defaultPosition, 'Page opens with the requested position');
+    assert.deepEqual(await movableCells(), ['cell-1-0', 'cell-1-1', 'cell-2-0']);
+    assert.match(await label('#cell-2-0'), /可移動/);
     assert.doesNotMatch(await label('#cell-0-3'), /可移動/);
     assert.equal(await evaluate("document.querySelector('#board').innerText.includes('可移動')"), false);
     await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
-    await assertDirections('#cell-0-3', ['左上', '右上', '左下', '右下']);
+    await assertDirections('#cell-0-3', ['上', '左', '右', '下']);
     await assertDirections('#cell-1-0', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
-    await assertDirections('#cell-2-0', ['右']);
-    await assertDirections('#cell-2-3', ['左']);
-    assert.equal(await evaluate("document.querySelector('#cell-1-1 .direction-marks') === null"), true);
+    await assertDirections('#cell-2-0', ['上', '左', '右', '下']);
+    await assertDirections('#cell-2-3', ['左上', '右上', '左下', '右下']);
+    assert.equal(await evaluate("document.querySelector('#cell-0-1 .direction-marks') === null"), true);
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`);
       const colors = await evaluate(`(() => {
-        const cell = document.querySelector('#cell-0-0');
+        const cell = document.querySelector('#cell-2-0');
         const style = getComputedStyle(cell);
         return { background: style.backgroundColor, border: style.borderTopColor, borderStyle: style.borderTopStyle,
           owner: getComputedStyle(cell.querySelector('.owner')).color,
@@ -176,31 +178,31 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.ok(contrast(colors.border, colors.background) >= 3);
       for (const color of [colors.owner, colors.name]) assert.ok(contrast(color, colors.background) >= 4.5);
       await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
-      await assertDirections('#cell-0-3', ['左上', '右上', '左下', '右下']);
+      await assertDirections('#cell-0-3', ['上', '左', '右', '下']);
       await assertPieceBorders('#cell-0-0 .symbol', '#cell-0-3 .symbol');
     }
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
     await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
-    assert.equal(await evaluate("getComputedStyle(document.querySelector('#cell-0-0')).borderTopStyle"), 'double');
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('#cell-2-0')).borderTopStyle"), 'double');
     await send('Emulation.setEmulatedMedia', { features: [] });
-    await click('#cell-0-0');
-    assert.equal(await evaluate("document.querySelector('#cell-0-0').classList.contains('selected')"), true);
-    await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
-    assert.equal(await evaluate("document.querySelector('#cell-1-1').classList.contains('target')"), true);
+    await click('#cell-2-0');
+    assert.equal(await evaluate("document.querySelector('#cell-2-0').classList.contains('selected')"), true);
+    await assertDirections('#cell-2-0', ['上', '左', '右', '下']);
+    assert.equal(await evaluate("document.querySelector('#cell-2-1').classList.contains('target')"), true);
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
-    assert.equal(await evaluate("getComputedStyle(document.querySelector('#cell-1-1')).borderTopStyle"), 'dashed');
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('#cell-2-1')).borderTopStyle"), 'dashed');
     await send('Emulation.setEmulatedMedia', { features: [] });
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`);
-      await assertGreenTarget('#cell-1-1');
-      assert.match(await label('#cell-1-1'), /可行動/);
+      await assertGreenTarget('#cell-2-1');
+      assert.match(await label('#cell-2-1'), /可行動/);
       assert.equal(await evaluate("document.querySelector('#board').innerText.includes('可移動')"), false);
       const selected = await evaluate(`(() => {
-        const cell = document.querySelector('#cell-0-0'), style = getComputedStyle(cell);
+        const cell = document.querySelector('#cell-2-0'), style = getComputedStyle(cell);
         return { background: style.backgroundColor, panel: getComputedStyle(document.querySelector('.board-panel')).backgroundColor,
           outline: style.outlineColor, outlineStyle: style.outlineStyle,
           owner: getComputedStyle(cell.querySelector('.owner')).color, name: getComputedStyle(cell.querySelector('.piece-name')).color,
-          target: getComputedStyle(document.querySelector('#cell-1-1')).backgroundColor,
+          target: getComputedStyle(document.querySelector('#cell-2-1')).backgroundColor,
           movable: getComputedStyle(document.querySelector('#cell-1-0')).backgroundColor };
       })()`);
       const [r, g, b, alpha = 1] = selected.background.match(/[\d.]+/g).map(Number);
@@ -211,12 +213,17 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.equal(selected.outlineStyle, 'solid');
       assert.ok(contrast(selected.outline, background) >= 3);
       for (const color of [selected.owner, selected.name]) assert.ok(contrast(color, background) >= 4.5);
-      await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
+      await assertDirections('#cell-2-0', ['上', '左', '右', '下']);
     }
-    await click('#cell-1-1');
-    assert.deepEqual(await movableCells(), ['cell-0-3', 'cell-1-3', 'cell-2-3']);
+    await click('#cell-2-1');
+    assert.deepEqual(await movableCells(), ['cell-0-3', 'cell-1-2', 'cell-1-3']);
     await click('#undo');
-    assert.deepEqual(await movableCells(), ['cell-0-0', 'cell-1-0', 'cell-2-0']);
+    assert.deepEqual(await movableCells(), ['cell-1-0', 'cell-1-1', 'cell-2-0']);
+    await click('#cell-2-0');
+    await click('#cell-2-1');
+    await click('#restart');
+    assert.equal(await evaluate("document.querySelector('#current-position').value"), defaultPosition, 'Restart restores the requested position');
+    assert.equal(await evaluate("document.querySelector('#undo').disabled"), true);
     await click('#setup');
     await click('#setup-left-turtle-1');
     await click('#cell-0-0');
@@ -405,6 +412,78 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await assertDirections('#cell-2-1', ['左']);
     await click('#undo');
     await assertDirections('#cell-1-2', ['右']);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1100, deviceScaleFactor: 1, mobile: false });
+    const positionText = () => evaluate("document.querySelector('#current-position').value");
+    const pastePosition = text => evaluate(`(() => { const input = document.querySelector('#position-input'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const savedPosition = await positionText();
+    assert.match(savedPosition, /^PUKA1-[0-9a-f]{32}$/);
+    assert.equal(await evaluate("document.querySelector('#position-panel').open"), false, 'Position panel starts collapsed');
+    assert.equal(await evaluate("document.querySelector('#current-position').checkVisibility()"), false);
+    await click('#cell-1-2');
+    await click('#cell-1-3');
+    const promotedPosition = await positionText();
+    assert.notEqual(promotedPosition, savedPosition, 'Encoding updates after a move');
+    await click('#undo');
+    assert.equal(await positionText(), savedPosition, 'Encoding updates after undo');
+    await evaluate("document.querySelector('#position-panel > summary').focus()");
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    assert.equal(await evaluate("document.querySelector('#position-panel').open"), true, 'Position panel opens by keyboard');
+    assert.equal(await evaluate("document.querySelector('#current-position').checkVisibility()"), true);
+    assert.equal(await evaluate("document.querySelector('#position-import').open"), false, 'Import starts collapsed');
+    assert.equal(await evaluate("document.querySelector('#position-input').checkVisibility()"), false);
+    await click('#position-import > summary');
+    assert.equal(await evaluate("document.querySelector('#position-import').open"), true);
+    assert.equal(await evaluate("document.querySelector('#position-input').checkVisibility()"), true);
+    await pastePosition('PUKA1-invalid');
+    await click('#load-position');
+    assert.equal(await positionText(), savedPosition, 'Invalid input does not change the game');
+    assert.equal(await evaluate("document.querySelector('#position-input').getAttribute('aria-invalid')"), 'true');
+    assert.equal(await evaluate('document.activeElement.id'), 'position-input');
+    assert.match(await evaluate("document.querySelector('#position-error').textContent"), /無法載入/);
+    await click('#position-import > summary');
+    assert.equal(await evaluate("document.querySelector('#position-input').checkVisibility()"), false);
+    await click('#position-import > summary');
+    assert.equal(await evaluate("document.querySelector('#position-input').value"), 'PUKA1-invalid', 'Collapsing preserves entered text');
+    await pastePosition(promotedPosition);
+    assert.equal(await evaluate("document.querySelector('#position-error').hidden"), true);
+    await evaluate('window.confirm = () => false');
+    await click('#load-position');
+    assert.equal(await positionText(), savedPosition, 'Cancel leaves the game unchanged');
+    await evaluate('window.confirm = () => true');
+    await click('#load-position');
+    assert.equal(await positionText(), promotedPosition);
+    await assertDirections('#cell-1-3', ['上', '右上', '左', '右', '下', '右下']);
+    assert.equal(await evaluate("document.querySelector('#status').textContent"), '右方的回合');
+    assert.equal(await evaluate("document.querySelector('#undo').disabled"), true);
+    await click('#import-opening');
+    assert.match(await evaluate("document.querySelector('#position-error').textContent"), /不支援金烏龜/);
+    assert.equal(await positionText(), promotedPosition);
+    await pastePosition(savedPosition);
+    await click('#import-opening');
+    assert.equal(await evaluate("document.querySelector('#setup-tools').hidden"), false);
+    assert.equal(await count('left', 'turtle'), 0);
+    await click('#start-setup');
+    assert.equal(await positionText(), savedPosition);
+    await evaluate("document.querySelector('#size').value = '4'");
+    await click('#restart');
+    const fourRowPosition = await positionText();
+    await pastePosition(fourRowPosition);
+    await click('#setup');
+    const emptyOpening = await positionText();
+    await click('#load-position');
+    assert.equal(await positionText(), fourRowPosition);
+    assert.equal(await evaluate("document.querySelector('#size').value"), '4');
+    assert.equal(await evaluate("document.querySelector('#setup-tools').hidden"), true);
+    await pastePosition(emptyOpening);
+    await click('#load-position');
+    assert.equal(await positionText(), emptyOpening);
+    assert.equal(await evaluate("document.querySelector('#setup-tools').hidden"), false, 'Partial snapshots restore editor mode');
+    await click('#start-setup');
+    assert.match(await evaluate("document.querySelector('#status').textContent"), /各須有一名隊長/);
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 600, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'Encoding fields do not overflow mobile layout');
     assert.deepEqual(exceptions, []);
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {

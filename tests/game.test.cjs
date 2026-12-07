@@ -32,6 +32,15 @@ test('opening and both board sizes', () => {
   assert.throws(() => createGame(5));
   assert.equal(createGame(3).board[1][0].type, 'leader');
   assert.equal(createGame().turn, 'left');
+  const game = createGame(3);
+  assert.deepEqual(JSON.parse(JSON.stringify(game.board)), [
+    [{ side: 'left', type: 'whale' }, null, null, { side: 'right', type: 'dolphin' }],
+    [{ side: 'left', type: 'leader' }, { side: 'left', type: 'turtle' }, { side: 'right', type: 'turtle' }, { side: 'right', type: 'leader' }],
+    [{ side: 'left', type: 'dolphin' }, null, null, { side: 'right', type: 'whale' }]
+  ]);
+  assert.equal(game.history[positionKey(game)], 1);
+  assert.equal(Object.keys(game.history).length, 1);
+  assert.equal(game.undoStack.length, 0);
 });
 
 test('custom openings require exactly one leader per side and record the edited position', () => {

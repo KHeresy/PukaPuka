@@ -4,10 +4,15 @@
       const goal = side => side === 'left' ? 3 : 0;
       function createGame(rows = 3) {
         if (rows !== 3 && rows !== 4) throw new Error('棋盤只能是 4 × 3 或 4 × 4');
-        const types = rows === 4 ? ['whale', 'leader', 'dolphin', 'turtle'] : ['whale', 'leader', 'turtle'];
+        const leftTypes = rows === 4 ? ['whale', 'leader', 'dolphin', 'turtle'] : ['whale', 'leader', 'dolphin'];
+        const rightTypes = rows === 4 ? leftTypes : ['dolphin', 'leader', 'whale'];
         const board = Array.from({ length: rows }, (_, row) => [
-          { side: 'left', type: types[row] }, null, null, { side: 'right', type: types[row] }
+          { side: 'left', type: leftTypes[row] }, null, null, { side: 'right', type: rightTypes[row] }
         ]);
+        if (rows === 3) {
+          board[1][1] = { side: 'left', type: 'turtle' };
+          board[1][2] = { side: 'right', type: 'turtle' };
+        }
         const game = { rows, board, reserves: { left: [], right: [] }, turn: 'left', pending: null, result: null, history: {}, undoStack: [] };
         game.history[positionKey(game)] = 1;
         return game;

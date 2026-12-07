@@ -18,6 +18,10 @@
       const undoButton = document.getElementById('undo');
       const setupTools = document.getElementById('setup-tools');
       const eraseCell = document.getElementById('erase-cell');
+      const currentPosition = document.getElementById('current-position');
+      const positionInput = document.getElementById('position-input');
+      const positionError = document.getElementById('position-error');
+      const positionMessage = document.getElementById('position-message');
       let game = PukaGame.createGame(Number(size.value)), selected = null, editing = false, setupMessage = '', setupPiece = null;
       let drag = null;
 
@@ -190,6 +194,8 @@
       function render(focusId) {
         setupTools.hidden = !editing;
         undoButton.disabled = editing || !game.undoStack.length;
+        currentPosition.value = PukaPosition.toText(game, { editing });
+        positionMessage.textContent = '';
         if (editing) {
           status.textContent = setupMessage || '設定初始盤面';
           hint.textContent = '選取或拖曳棋子到浮台、夥伴區或放回上方；雙方各需一名隊長。';
@@ -288,6 +294,44 @@
       document.getElementById('restart').addEventListener('click', () => {
         if (!window.confirm('開始新對局會清除目前的盤面，是否繼續？')) return;
         game = PukaGame.createGame(Number(size.value)); selected = null; editing = false; setupMessage = ''; render();
+      });
+      positionInput.addEventListener('input', () => {
+        positionInput.setCustomValidity('');
+        positionInput.setAttribute('aria-invalid', 'false');
+        positionInput.setAttribute('aria-describedby', 'position-help opening-import-help');
+        positionError.hidden = true;
+        positionError.textContent = '';
+        positionMessage.textContent = '';
+      });
+      document.getElementById('position-form').addEventListener('submit', event => {
+        event.preventDefault();
+        let loaded;
+        try {
+          loaded = PukaPosition.fromText(positionInput.value);
+          if (event.submitter?.id === 'import-opening') loaded = PukaPosition.asOpening(loaded.game);
+        } catch (error) {
+          if (!(error instanceof PukaPosition.PositionError)) throw error;
+          positionError.textContent = `無法載入：${error.message}`;
+          positionError.hidden = false;
+          positionInput.setCustomValidity(error.message);
+          positionInput.setAttribute('aria-invalid', 'true');
+          positionInput.setAttribute('aria-describedby', 'position-help opening-import-help position-error');
+          positionInput.focus();
+          return;
+        }
+        positionInput.setCustomValidity('');
+        positionInput.setAttribute('aria-invalid', 'false');
+        positionInput.setAttribute('aria-describedby', 'position-help opening-import-help');
+        positionError.hidden = true;
+        positionError.textContent = '';
+        if (!window.confirm('載入局面會取代目前盤面，清除撤銷與三次重複紀錄；不會恢復原對局歷史。是否繼續？')) return;
+        endDrag();
+        game = loaded.game; editing = loaded.editing; selected = null; setupPiece = null;
+        size.value = String(game.rows);
+        setupMessage = editing ? '已貼上盤面，請確認棋子後開始對局。' : '';
+        updateSetupSelection();
+        render(editing ? 'start-setup' : 'cell-0-0');
+        positionMessage.textContent = editing ? '已載入開局設定；左方先手，衝鋒、勝負與歷史已清除。' : '已載入局面；撤銷紀錄已清除，三次重複從此局面重新計數。';
       });
       render();
     })();
