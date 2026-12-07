@@ -24,6 +24,9 @@
       --cp-panel-strong: rgba(255, 255, 255, 0.96);
       --cp-sheen: rgba(255, 255, 255, 0.55);
       --cp-highlight: rgba(177, 31, 75, 0.12);
+      --target-bg: #d8f4df;
+      --target-ink: #166534;
+      --direction-color: #946200;
     }
     html[data-theme="dark"] {
       color-scheme: dark;
@@ -50,6 +53,9 @@
       --cp-panel-strong: rgba(41, 41, 41, 0.96);
       --cp-sheen: rgba(255, 255, 255, 0.04);
       --cp-highlight: rgba(253, 142, 161, 0.12);
+      --target-bg: #1c4b32;
+      --target-ink: #86efac;
+      --direction-color: #ffdc32;
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--cp-bg); color: var(--cp-text); font-family: "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif; line-height: 1.5; }
@@ -79,7 +85,7 @@
     .setup-piece[hidden] { display: none; }
     .setup-piece[aria-pressed="true"], .setup-actions [aria-pressed="true"] { border: 2px solid var(--cp-accent); background: var(--cp-accent-soft); }
     .setup-piece.dragging { cursor: grabbing; }
-    .setup-piece .symbol { display: grid; place-items: center; flex: 0 0 2rem; width: 2rem; height: 2rem; border: 2px solid; border-radius: 50%; font-size: 1.2rem; line-height: 1; }
+    .setup-piece .symbol { display: grid; place-items: center; flex: 0 0 2rem; width: 2rem; height: 2rem; border: 4px solid; border-radius: 50%; font-size: 1.2rem; line-height: 1; }
     .setup-piece .symbol.left { border-color: var(--cp-accent); }
     .setup-piece .symbol.right { border-color: var(--cp-link); }
     .setup-draggable { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
@@ -111,15 +117,22 @@
     .result-message p { margin: 0; }
     .result-title { color: var(--cp-accent); font-size: clamp(1.4rem, 1rem + 1vw, 2rem); font-weight: 700; }
     .cell { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .15rem; min-width: 0; min-height: 4.5rem; aspect-ratio: 1; padding: .3rem; background: var(--cp-surface); border: 1px solid var(--cp-border); }
-    .cell .symbol { display: grid; place-items: center; inline-size: min(100%, clamp(2.25rem, 2rem + 1vw, 3rem)); aspect-ratio: 1; border: 2px solid; border-radius: 50%; font-size: clamp(1.4rem, 1rem + 1vw, 2rem); line-height: 1; }
+    .direction-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .direction-marks path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+    .direction-line { stroke: var(--direction-color); stroke-width: 3px; }
+    @media (forced-colors: active) {
+      .direction-line { stroke: ButtonText; }
+    }
+    .cell .symbol { display: grid; place-items: center; inline-size: min(100%, clamp(2.25rem, 2rem + 1vw, 3rem)); aspect-ratio: 1; border: 4px solid; border-radius: 50%; font-size: clamp(1.4rem, 1rem + 1vw, 2rem); line-height: 1; }
     .cell .symbol.left { border-color: var(--cp-accent); }
     .cell .symbol.right { border-color: var(--cp-link); }
     .cell .piece-name { font-weight: 700; font-size: clamp(.75rem, .65rem + .35vw, .95rem); }
     .cell .owner { font-size: .7rem; color: var(--cp-text-muted); }
+    .cell.movable { border: 3px double var(--target-ink); background: var(--target-bg); }
     .cell.selected { outline: 3px solid var(--cp-accent); outline-offset: -3px; background: var(--cp-accent-soft); }
-    .cell.target { border: 2px dashed var(--cp-accent); background: var(--cp-accent-soft); }
-    .cell.target::after { content: "可移動"; font-size: .7rem; color: var(--cp-accent); }
-    .cell.drop-target::after { content: "可配置"; }
+    .cell.target { border: 2px dashed var(--target-ink); background: var(--target-bg); }
+    .cell.movable .owner, .cell.target .owner { color: var(--target-ink); }
+    .cell.drop-target::after { content: "可配置"; font-size: .7rem; color: var(--target-ink); }
     .drag-target { outline: 3px solid var(--cp-accent); outline-offset: -3px; background: var(--cp-accent-soft); }
     .guide { margin-top: 1rem; }
     .guide summary { cursor: pointer; font-weight: 700; }
@@ -134,7 +147,7 @@
       .panel p, .panel > button, .reserve button, .empty { font-size: .72rem; overflow-wrap: anywhere; }
       .board { gap: .25rem; }
       .cell { min-height: 5.5rem; aspect-ratio: auto; }
-      .cell .owner, .cell.target::after { font-size: .6rem; }
+      .cell .owner, .cell.drop-target::after { font-size: .6rem; }
       .setup-tools { padding: .6rem; }
       .setup-group { align-items: start; }
       .setup-group-label { font-size: .8rem; }

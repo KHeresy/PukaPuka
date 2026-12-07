@@ -3,6 +3,11 @@
       const names = { leader: '隊長', whale: '鯨魚', dolphin: '海豚', turtle: '烏龜', gold: '金烏龜' };
       const symbols = { leader: '♛', whale: '🐋', dolphin: '🐬', turtle: '🐢', gold: '🐢' };
       const sides = { left: '左方', right: '右方' };
+      const directionMarks = {
+        '-1,-1': ['左上', 'M 4 16 L 16 4'], '-1,0': ['上', 'M 40 4 L 60 4'], '-1,1': ['右上', 'M 84 4 L 96 16'],
+        '0,-1': ['左', 'M 4 40 L 4 60'], '0,1': ['右', 'M 96 40 L 96 60'],
+        '1,-1': ['左下', 'M 4 84 L 16 96'], '1,0': ['下', 'M 40 96 L 60 96'], '1,1': ['右下', 'M 84 96 L 96 84']
+      };
       const board = document.getElementById('board');
       const resultOverlay = document.getElementById('result-overlay');
       const resultTitle = document.getElementById('result-title');
@@ -208,17 +213,24 @@
           button.dataset.row = r; button.dataset.col = c;
           const setupSource = piece && { kind: 'board', side: piece.side, type: piece.type, row: r, col: c };
           const isSelected = editing ? sameSource(setupPiece, setupSource) : selected?.kind === 'board' && selected.row === r && selected.col === c;
+          const movable = !editing && piece && PukaGame.legalMoves(game, r, c).length > 0;
           const target = targets.some(([tr, tc]) => tr === r && tc === c) || (selected?.kind === 'reserve' && !piece);
+          if (movable) button.classList.add('movable');
           if (isSelected) button.classList.add('selected');
           if (target) button.classList.add('target');
           if (target && selected?.kind === 'reserve') button.classList.add('drop-target');
-          button.setAttribute('aria-label', `第 ${r + 1} 列第 ${c + 1} 欄，${piece ? `${sides[piece.side]}${names[piece.type]}` : '空浮台'}${editing ? '，點擊設定' : target ? '，可行動' : ''}`);
+          const directions = piece ? PukaGame.moveDirections(piece).map(direction => directionMarks[direction.join(',')]) : [];
+          button.setAttribute('aria-label', `第 ${r + 1} 列第 ${c + 1} 欄，${piece ? `${sides[piece.side]}${names[piece.type]}，移動方向：${directions.map(direction => direction[0]).join('、')}` : '空浮台'}${editing ? '，點擊設定' : target ? '，可行動' : movable ? '，可移動' : ''}`);
           button.setAttribute('aria-pressed', String(isSelected));
           if (piece) {
+            const marks = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            marks.classList.add('direction-marks'); marks.setAttribute('viewBox', '0 0 100 100'); marks.setAttribute('preserveAspectRatio', 'none'); marks.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('class', 'direction-line'); path.setAttribute('d', directions.map(direction => direction[1]).join(' ')); marks.append(path);
             const symbol = document.createElement('span'); symbol.className = `symbol ${piece.side}`; symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = symbols[piece.type];
             const label = document.createElement('span'); label.className = 'piece-name'; label.textContent = names[piece.type];
             const owner = document.createElement('span'); owner.className = 'owner'; owner.textContent = sides[piece.side];
-            button.append(symbol, label, owner);
+            button.append(marks, symbol, label, owner);
           }
           if (editing && piece) makeDraggable(button, setupSource);
           else button.addEventListener('click', () => selectCell(r, c));

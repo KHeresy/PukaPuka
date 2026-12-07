@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '..', 'game-engine.js'), 'utf8');
 const context = vm.createContext({});
 vm.runInContext(source, context);
-const { createGame, legalMoves, move, drop, undo, positionKey, startOpening } = context.PukaGame;
+const { createGame, moveDirections, legalMoves, move, drop, undo, positionKey, startOpening } = context.PukaGame;
 
 function empty(rows = 4) {
   const game = createGame(rows);
@@ -78,6 +78,26 @@ test('custom openings limit shared inventory across board and reserves', () => {
   game.board[0][1] = null;
   game.reserves.left.push('leader');
   assert.equal(startOpening(game), false);
+});
+
+test('piece movement directions match legal moves on an unobstructed board', () => {
+  const expected = {
+    leader: ['-1,-1', '-1,0', '-1,1', '0,-1', '0,1', '1,-1', '1,0', '1,1'],
+    whale: ['-1,-1', '-1,1', '1,-1', '1,1'],
+    dolphin: ['-1,0', '0,-1', '0,1', '1,0'],
+    turtle: { left: ['0,1'], right: ['0,-1'] },
+    gold: { left: ['-1,0', '-1,1', '0,-1', '0,1', '1,0', '1,1'], right: ['-1,-1', '-1,0', '0,-1', '0,1', '1,-1', '1,0'] }
+  };
+  for (const side of ['left', 'right']) for (const [type, directions] of Object.entries(expected)) {
+    const game = empty(); game.turn = side;
+    const piece = { side, type }; game.board[1][1] = piece;
+    const actual = Array.from(moveDirections(piece), direction => Array.from(direction).join(','));
+    assert.deepEqual(actual, Array.isArray(directions) ? directions : directions[side], `${side} ${type}`);
+    assert.deepEqual(destinations(game, 1, 1), actual.map(direction => {
+      const [dr, dc] = direction.split(',').map(Number);
+      return `${1 + dr},${1 + dc}`;
+    }));
+  }
 });
 
 test('movement directions, bounds and friendly pieces', () => {

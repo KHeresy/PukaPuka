@@ -52,11 +52,9 @@
         const board = game.board.map(row => row.map(piece => piece ? `${piece.side}:${piece.type}` : '-'));
         return JSON.stringify([board, [...game.reserves.left].sort(), [...game.reserves.right].sort(), game.turn, game.pending]);
       }
-      function legalMoves(game, row, col) {
-        const piece = game.board[row]?.[col];
-        if (game.result || !piece || piece.side !== game.turn) return [];
+      function moveDirections(piece) {
         const forward = piece.side === 'left' ? 1 : -1;
-        const moves = [];
+        const directions = [];
         for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
           if (!dr && !dc) continue;
           const allowed = piece.type === 'leader' ||
@@ -64,8 +62,17 @@
             (piece.type === 'dolphin' && Math.abs(dr) + Math.abs(dc) === 1) ||
             (piece.type === 'turtle' && dr === 0 && dc === forward) ||
             (piece.type === 'gold' && !(dr !== 0 && dc === -forward));
+          if (allowed) directions.push([dr, dc]);
+        }
+        return directions;
+      }
+      function legalMoves(game, row, col) {
+        const piece = game.board[row]?.[col];
+        if (game.result || !piece || piece.side !== game.turn) return [];
+        const moves = [];
+        for (const [dr, dc] of moveDirections(piece)) {
           const r = row + dr, c = col + dc;
-          if (allowed && r >= 0 && r < game.rows && c >= 0 && c < 4 && game.board[r][c]?.side !== piece.side) moves.push([r, c]);
+          if (r >= 0 && r < game.rows && c >= 0 && c < 4 && game.board[r][c]?.side !== piece.side) moves.push([r, c]);
         }
         return moves;
       }
@@ -111,6 +118,6 @@
         finishTurn(game, actor, { type: 'drop' });
         return true;
       }
-      globalThis.PukaGame = { createGame, legalMoves, move, drop, undo, positionKey, startOpening };
+      globalThis.PukaGame = { createGame, moveDirections, legalMoves, move, drop, undo, positionKey, startOpening };
     })();
   
