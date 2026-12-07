@@ -14,7 +14,9 @@ npx http-server . -p 8080 -c-1
 
 ## GitHub Pages
 
-將專案推送至 GitHub，在儲存庫的 **Settings → Pages** 選擇 **Deploy from a branch**，再選擇要發布的分支與 `/ (root)`。儲存後等待部署完成，即可從 Pages 提供的網址開啟。頁面使用相對路徑載入同目錄的樣式與腳本，可在儲存庫子路徑使用。
+在儲存庫的 **Settings → Pages → Build and deployment → Source** 選擇 **GitHub Actions**。將 `.github\workflows\pages.yml` 推送至 `master` 後，工作流程會自動發布靜態網站；之後每次推送至 `master` 都會重新發布，也可在 **Actions → Deploy GitHub Pages** 選擇 `master` 手動執行。部署進度與錯誤可在 Actions 頁面查看。
+
+預設網址為 <https://kheresy.github.io/PukaPuka/>（實際網址以 Pages 設定及部署結果為準）。頁面使用相對路徑載入同目錄的樣式與腳本，可在儲存庫子路徑使用。工作流程發布儲存庫的網站檔案，包括 `tests` 目錄；GitHub Pages 網站公開，請勿放入敏感資料。
 
 ## 專案結構
 
