@@ -47,7 +47,7 @@
     constructor(reason) { super(reason); this.reason = reason; }
   }
 
-  function* search(source, depth, maxNodes = 30000) {
+  function* search(source, depth, maxNodes = 30000, { externalEvaluation = false } = {}) {
     if (!Number.isInteger(depth) || depth < 1 || depth > 50) throw new RangeError('模擬步數必須為 1 至 50。');
     if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new RangeError('搜尋節點上限必須是安全的正整數。');
     const game = {
@@ -70,7 +70,10 @@
         if (!game.result.winner) return 0;
         return (game.result.winner === perspective ? 1 : -1) * (winScore - ply);
       }
-      if (!remaining) return evaluate(game, perspective);
+      if (!remaining) {
+        if (externalEvaluation) return yield { status: 'evaluate', game, perspective };
+        return evaluate(game, perspective);
+      }
       const next = actions(game);
       if (!next.length) throw new SearchStopped('no-moves');
       const maximizing = game.turn === perspective;
@@ -108,5 +111,5 @@
     return { status: 'complete', nodes, ...completed };
   }
 
-  globalThis.PukaSearch = { actions, search };
+  globalThis.PukaSearch = { actions, evaluate, search };
 })();

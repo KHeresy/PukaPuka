@@ -162,7 +162,40 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       }
       throw new Error(`Simulation did not finish: ${await simulationStatus()}`);
     };
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel').open"), false, 'Simulation help starts collapsed');
+    for (const id of ['simulation-node-help', 'simulation-gpu-memory-help', 'simulation-backend-help', 'simulation-help']) {
+      assert.equal(await evaluate(`document.getElementById(${JSON.stringify(id)}).checkVisibility()`), false, `${id} is hidden initially`);
+    }
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel summary').getAttribute('aria-label')"), '棋步模擬設定說明');
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel summary').textContent"), '?');
+    assert.equal(await evaluate("document.querySelector('#simulation-nodes').getAttribute('aria-describedby')"), 'simulation-node-help');
+    await click('#simulation-help-panel summary');
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel').open"), true, 'Help opens by click');
+    for (const id of ['simulation-node-help', 'simulation-gpu-memory-help', 'simulation-backend-help', 'simulation-help']) {
+      assert.equal(await evaluate(`document.getElementById(${JSON.stringify(id)}).checkVisibility()`), true, `${id} is visible when expanded`);
+    }
+    await evaluate("document.querySelector('#simulation-help-panel summary').focus()");
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel').open"), false, 'Help closes by keyboard');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel').open"), true, 'Help opens by space');
+    await click('#simulation-help-panel summary');
+    assert.equal(await evaluate("document.querySelector('#simulation-help-panel').open"), false, 'Help closes by click');
+    assert.equal(await evaluate("document.querySelector('#simulation-status').getClientRects().length > 0"), true, 'Search status remains visible');
     assert.equal(await evaluate("document.querySelector('#simulation-live').checked"), false);
+    assert.equal(await evaluate("document.querySelector('#simulation-backend').value"), 'cpu');
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('#simulation-backend').options, option => option.value)"), ['cpu', 'gpu']);
+    await evaluate("document.querySelector('#simulation-backend').value = 'gpu'; document.querySelector('#simulation-backend').dispatchEvent(new Event('change')); document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/模擬完成/), /GPU.*CPU/, 'File URLs explicitly fall back to CPU when a GPU worker cannot be created');
+    assert.ok(await evaluate("document.querySelectorAll('#simulation-results li').length") > 0);
+    assert.match(await evaluate("document.querySelector('#board-simulation-text').textContent"), /^完成 1 步 · 最佳 [+-]?\d+ 分$/);
+    assert.equal(await evaluate("document.querySelector('#board-simulation-progress').hidden"), true);
+    await evaluate("document.querySelector('#simulation-backend').value = 'cpu'; document.querySelector('#simulation-backend').dispatchEvent(new Event('change')); document.querySelector('#simulation-depth').value = '3'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0, 'Changing backend clears old scores');
     assert.deepEqual(await evaluate("Array.from(document.querySelector('#simulation-depth').options, option => Number(option.value))"), Array.from({ length: 50 }, (_, index) => index + 1));
     assert.equal(await evaluate("document.querySelector('#simulation-depth').value"), '3');
     assert.equal(await evaluate("document.querySelector('#simulation-nodes').value"), '30000');
@@ -171,6 +204,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#simulation-run');
     assert.match(await waitForSimulation(/已達 30000 個節點上限/), /已完成 \d+ 步/, 'A real 50-ply request reports the last completed depth at the node limit');
     assert.ok(await evaluate("document.querySelectorAll('#simulation-results li').length") > 0);
+    assert.match(await evaluate("document.querySelector('#board-simulation-text').textContent"), /^停止 [1-9]\d* 步 · 最佳 [+-]?\d+ 分$/);
     assert.match(await evaluate("document.querySelector('#simulation-time').textContent"), /^搜尋時間：\d+\.\d{2} 秒$/);
     await evaluate("document.querySelector('#simulation-nodes').value = '40000'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
@@ -186,6 +220,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#simulation-run');
     assert.match(await waitForSimulation(/已達 1 個節點上限/), /搜尋 1 個節點/, 'Node count is shown even without a completed depth');
     assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0);
+    assert.equal(await evaluate("document.querySelector('#board-simulation-text').textContent"), '停止 0 步 · 無完整結果');
     for (const invalid of ['', '0', '-1', '1.5', '9007199254740992']) {
       await evaluate(`document.querySelector('#simulation-nodes').value = ${JSON.stringify(invalid)}; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))`);
       await click('#simulation-run');
@@ -245,15 +280,40 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await evaluate(`window.originalWorker = window.Worker;
       window.Worker = class { postMessage() { window.staleWorker = this; } terminate() {} }`);
     await click('#simulation-run');
+    assert.equal(await evaluate("document.querySelector('#board-simulation').hidden"), false);
+    assert.equal(await evaluate("document.querySelector('#board-simulation-progress').hidden"), false);
+    assert.equal(await evaluate("document.querySelector('#board-simulation-text').textContent"), '已完成 0/1 步');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+    const headingBounds = await evaluate(`(() => {
+      const [left, middle, right] = Array.from(document.querySelector('.board-head').children, element => {
+        const r = element.getBoundingClientRect(); return { left: r.left, right: r.right };
+      });
+      return { left, middle, right, documentWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+    })()`);
+    assert.ok(headingBounds.left.right <= headingBounds.middle.left && headingBounds.middle.right <= headingBounds.right.left, 'Indicator fits between both sides on a narrow viewport');
+    assert.ok(headingBounds.documentWidth <= headingBounds.viewportWidth, 'Indicator does not cause horizontal overflow');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1100, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('#board-simulation-progress')).animationDuration"), '6s');
+    await send('Emulation.setEmulatedMedia', { features: [] });
     const runningTime = await evaluate("document.querySelector('#simulation-time').textContent");
     await pause(350);
     assert.notEqual(await evaluate("document.querySelector('#simulation-time').textContent"), runningTime, 'Elapsed time updates during a search');
     await evaluate("document.querySelector('#cell-1-1').focus(); window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
+    assert.equal(await evaluate("document.querySelector('#board-simulation-text').textContent"), '已完成 1/1 步');
     assert.equal(await evaluate('document.activeElement.id'), 'cell-1-1', 'Publishing scores preserves keyboard focus');
     assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), '-99999');
+    await evaluate("window.staleWorker.onmessage({ data: { status: 'backend', reset: true, message: '改用 CPU' } })");
+    assert.equal(await evaluate("document.querySelector('#board-simulation-text').textContent"), '已完成 0/1 步', 'GPU fallback resets displayed depth');
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0);
+    await evaluate("window.staleWorker.onmessage({ data: { status: 'error', message: 'test error' } })");
+    assert.equal(await evaluate("document.querySelector('#board-simulation-text').textContent"), '模擬失敗');
+    assert.equal(await evaluate("document.querySelector('#board-simulation-progress').hidden"), true);
     await evaluate("document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Changing depth clears old scores');
     assert.equal(await evaluate("document.querySelector('#simulation-time').hidden"), true, 'Cancellation clears elapsed time');
+    assert.equal(await evaluate("document.querySelector('#board-simulation').hidden"), true, 'Cancellation clears board summary');
+    assert.equal(await evaluate("(() => { const head = document.querySelector('.board-head').getBoundingClientRect(); const side = document.querySelector('.board-head > :last-child').getBoundingClientRect(); return Math.abs(head.right - side.right) < 1; })()"), true, 'Right heading stays right-aligned without an indicator');
     await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
     await click('#simulation-run');
     await evaluate("window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
@@ -262,6 +322,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await evaluate("window.staleWorker.onmessage({ data: { status: 'complete', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: 99999 }] } })");
     assert.doesNotMatch(await simulationStatus(), /模擬完成/, 'Cancelled worker cannot publish stale results');
     assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0);
+    assert.equal(await evaluate("document.querySelector('#board-simulation').hidden"), true, 'Stale results cannot restore the board summary');
     await click('#undo');
     await evaluate("window.Worker = class { constructor() { throw new Error('unavailable'); } }");
     await evaluate("document.querySelector('#simulation-depth').value = '50'; document.querySelector('#simulation-nodes').value = '100'; document.querySelector('#simulation-nodes').dispatchEvent(new Event('change'))");

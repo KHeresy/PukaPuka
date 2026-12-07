@@ -23,6 +23,8 @@ npx http-server . -p 8080 -c-1
 - `theme.js`：初始佈景設定。
 - `game-engine.js`：遊戲規則與狀態。
 - `position-codec.js`：16-byte 局面編碼、驗證與文字轉換。
+- `gpu-evaluator.js`：WebGPU 非終局棋面評分。
+- `gpu-bfs.js`、`gpu-search.js`：GPU BFS 展開與回推、CPU 路徑重複判斷及容量控制。
 - `simulation-search.js`、`simulation-worker.js`、`simulation-ui.js`：CPU 棋步搜尋、背景執行與介面。
 - `app.js`：畫面呈現與操作。
 - `tests\`：遊戲規則與瀏覽器操作測試。
@@ -57,11 +59,27 @@ npx http-server . -p 8080 -c-1
 
 在棋盤下方選擇 1～50 步及節點上限，按「模擬目前局面」，或開啟「即時模擬」隨局面及設定變動重新計算。節點上限預設為 30000，可設定 1 至 9007199254740991 的整數；數值越大搜尋可能耗時越久。一步指任一方的一次移動或夥伴配置。搜尋列出所有不同的合法行動，依目前行動方的分數由高至低排序；分數是估計值而非勝率，並不保證最佳走法。開局編輯和已結束的對局不進行模擬。
 
+棋步模擬設定下方的「?」可展開或收合設定與分數說明；搜尋狀態、時間及結果不受影響。
+
+棋盤上方會顯示模擬已完成的步數與設定步數；搜尋結束時顯示完成或停止狀態及最佳分數。若沒有完成任何深度，則顯示沒有完整結果。
+
 模擬結果也會顯示在棋盤：未選取時，各可行動的棋子及夥伴顯示該棋子最佳行動的分數；選取棋子或夥伴後，各合法目的地顯示對應行動的分數。相同種類的夥伴配置視為相同行動，因此會顯示相同的分數。分數只屬於目前完成的搜尋深度，局面變動或重新模擬時會清除並更新。
 
 棋盤、夥伴區及結果列表中的分數低於 -999 時顯示紅字，高於 999 時顯示藍字；-999 至 999 則使用一般文字顏色。
 
-目前使用 CPU 的逐層加深 minimax 與 alpha-beta 剪枝，作為日後 WebGPU 實作的參考，尚未使用 GPU。每次搜尋最多檢查所設定的節點數，只顯示所有候選行動均已完成的最深層結果；達上限或遇到規則尚未定義的無合法行動局面時會明確提示。介面顯示建立局面快照後至搜尋完成的經過時間，包含背景執行緒啟動或主執行緒備援的時間。終局勝敗分數為正負 100000 減去／加上至終局的步數，和局為 0；其他局面以棋盤及夥伴的鯨魚 100、海豚 110、烏龜 70、金烏龜 140 分，以及隊長每向敵方底線前進一欄 10 分計算雙方差值。這些權重是暫定啟發式。模擬會複製目前對局的重複歷史並由 CPU 依遊戲規則判斷，不會變動實際對局；匯入的局面仍只有匯入後的歷史。
+「評分裝置」預設為 CPU，也可選擇實驗性的 GPU。CPU 使用逐層加深 minimax 與 alpha-beta 剪枝；GPU 使用逐層 BFS，批次計算合法走法數、在 GPU 做 inclusive prefix sum 分配輸出位置，再直接更新 16-byte binary 局面、處理吃子／升變／衝鋒、評分及 minimax 回推。每個 GPU 節點另外保存父索引、走法、分數與重複檢查標記，共 32 bytes。只有起點需要從遊戲物件驗證及編碼，不再逐個葉節點編碼、dispatch 和等待分數。
+
+三次重複仍由 CPU 判斷：每層批次讀回節點，結合真實對局歷史和該節點的祖先路徑，標記和局後才繼續展開與回推；安全抵達底線仍以三次重複優先。不同路徑即使棋面相同也不直接合併。GPU BFS 不做 alpha-beta 剪枝，可能展開更多節點、比 CPU 慢或較早達上限；並不保證加速。CPU 及 GPU 的節點數不是相同工作量：CPU 計入逐層加深的重訪，GPU 計入一次產生的非起點節點。相同完整深度的所有走法分數應一致，但相同節點預算不保證完成相同深度。
+
+GPU 記憶體預算可設定為 1 至 16384 MiB，預設 256 MiB（1024 MiB = 1 GiB），不再固定限制為 262144 個總節點。程式依預算及 adapter 能力申請 `maxBufferSize`／`maxStorageBufferBindingSize`，使用二維 dispatch 避免單一維度的工作群組上限。每一層仍須放入單一 storage buffer，受實際裝置限制；增加顯存預算不代表能突破單一 buffer 的限制。inclusive scan 對 u32 溢位採飽和處理，不會因節點總數回繞而分配不足的輸出空間。
+
+預算計入本程式所有仍存活的 GPU buffer：各層 32-byte 節點、保留的 prefix、掃描暫存與 uniform，以及可重用的讀回 staging buffer。分配前檢查下一階段的峰值，介面顯示目前用量、峰值及預算。這些是 buffer 配置量，不是實測顯存占用；不包含 CPU 局面副本、shader／pipeline、瀏覽器與驅動內部記憶體，也無法查出顯卡剩餘的總顯存。請保留其他程式所需空間；預算較大仍可能發生 GPU OOM，會明確提示並改用 CPU。
+
+節點預算仍獨立生效，預設 30000；要搜尋更深，須同時提高節點預算與必要的記憶體預算。可先以 GPU、7 步、10000000 個節點及 256 MiB 測試開局，再依停止訊息調整。下一完整層若超過節點預算、記憶體預算或單層裝置限制，整層不產生，介面顯示下一層所需新增與累計節點數、所需 GPU buffer 峰值及停止原因，只保留先前完整深度的分數。若連統計下一層走法所需的暫存空間都不足，先提示統計階段的記憶體需求，不虛構尚未計算的節點數。prefix sum 仍使用多次 dispatch 的倍增掃描，尚非工作量最優的分塊掃描；每層仍有 CPU 重複檢查、讀回及上傳成本，不能保證較深搜尋更快。
+
+WebGPU 或背景執行緒不可用時會明確提示並改用 CPU；GPU 運行失敗會清除 GPU 分數並以原設定重新啟動 CPU 搜尋及其節點預算，搜尋時間包含失敗嘗試。直接開啟本機檔案可能無法建立背景執行緒，請使用 localhost 或 HTTPS。
+
+每次搜尋最多檢查所設定的節點數，只顯示所有候選行動均已完成的最深層結果；達上限或遇到規則尚未定義的無合法行動局面時會明確提示。介面顯示建立局面快照後至搜尋完成的經過時間，包含背景執行緒啟動、GPU 初始化或主執行緒備援的時間。終局勝敗分數為正負 100000 減去／加上至終局的步數，和局為 0；其他局面以棋盤及夥伴的鯨魚 100、海豚 110、烏龜 70、金烏龜 140 分，以及隊長每向敵方底線前進一欄 10 分計算雙方差值。這些權重是暫定啟發式。模擬會複製目前對局的重複歷史並由 CPU 依遊戲規則判斷，不會變動實際對局；匯入的局面仍只有匯入後的歷史。
 
 搜尋優先使用 Web Worker；背景執行緒不可用時會提示並改為主執行緒分段執行，以支援直接開啟本機檔案。較深的模擬仍可能需要較長時間。
 
@@ -88,7 +106,7 @@ npx http-server . -p 8080 -c-1
 ## 測試
 
 ```powershell
-node --test tests\game.test.cjs tests\position-codec.test.cjs tests\simulation-search.test.cjs
+node --test tests\game.test.cjs tests\position-codec.test.cjs tests\simulation-search.test.cjs tests\gpu-search.test.cjs tests\simulation-worker.test.cjs
 ```
 
 若要執行開局設定的瀏覽器操作測試，請使用提供 `WebSocket` 的 Node.js，並指定本機 Chromium 系列瀏覽器的執行檔，例如：
@@ -97,3 +115,23 @@ node --test tests\game.test.cjs tests\position-codec.test.cjs tests\simulation-s
 $env:PUKA_BROWSER_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 node --test tests\setup-browser.test.cjs
 ```
+
+### WebGPU 評分基準測試
+
+啟動上述本機伺服器後，開啟 <http://localhost:8080/tests/webgpu-benchmark.html> 並按「開始測試」；使用支援 WebGPU 的瀏覽器及裝置。測試在 Web Worker 執行，請透過 localhost 而非直接開啟本機檔案。WebGPU 或 adapter 不可用、裝置中斷或 CPU／GPU 分數不一致時會顯示錯誤，不會冒充 GPU 結果。
+
+也可使用支援 `WebSocket` 的 Node.js 與 Chromium 系列瀏覽器，以無介面模式執行並輸出 JSON：
+
+```powershell
+$env:PUKA_BROWSER_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+node tests\webgpu-benchmark.cjs
+node tests\webgpu-benchmark.cjs --simulation
+node tests\webgpu-benchmark.cjs --bfs
+node --test tests\webgpu-benchmark.test.cjs
+```
+
+加上 `--simulation` 會在真實瀏覽器中操作 GPU BFS 模擬，與 CPU 搜尋結果逐項比較，並驗證 7 步搜尋、記憶體設定、下一層需求與停止提示；若 GPU 不可用會明確報錯。`--bfs` 會逐筆比對 GPU 產生的合法走法、binary 局面及評分，驗證雙尺寸、夥伴、升變、吃子、衝鋒、路徑重複及節點／容量限制，另以較高節點預算測試雙尺寸開局的 6、7 步分數與 CPU 一致，以及 1 MiB 預算的停止行為。測試回報已初始化裝置上的完整搜尋時間（不含 CPU 分數比對）及 GPU buffer 峰值；時間為單次測量，不能直接視為穩定加速倍數。
+
+測試以固定種子建立 512 個非終局局面，包含兩種尺寸、雙方棋子、金烏龜及夥伴，重複組成各批次；雙方視角的 GPU 分數逐筆與正式 CPU 評分比較。每批先暖機，再取 5 次中位數，時間單位為毫秒：`cpuMs` 是已有局面物件的 CPU 評分（小批次會重複評分後取平均）；`encodeMs` 包含局面驗證及 16-byte 編碼；`gpuMs` 包含上傳、執行、讀回和錯誤檢查；`totalMs` 是編碼加 GPU 路徑的實測總時間。`setupMs` 為裝置與管線初始化，不包含在各批次時間中；各批次 buffer 建立、測試局面產生及分數比對也不計時。裝置資訊以瀏覽器回報為準。
+
+未加參數的測試只是大量重複局面的**非終局棋面評分**微基準，並非 BFS、棋步產生、終局判斷、重複局面、minimax 或 alpha-beta 搜尋測試。不能將此結果直接當成整體搜尋的加速倍數；完整 GPU BFS 搜尋請使用 `--bfs`。

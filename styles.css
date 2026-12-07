@@ -111,7 +111,16 @@
     .reserve button[aria-pressed="true"] { border: 2px solid var(--cp-accent); background: var(--cp-accent-soft); }
     .empty { color: var(--cp-text-muted); font-size: .85rem; }
     .board-panel { background: var(--cp-bg-elevated); }
-    .board-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; font-size: .85rem; font-weight: 700; margin-bottom: .75rem; }
+    .board-head { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: .25rem; font-size: .85rem; font-weight: 700; margin-bottom: .75rem; }
+    .board-head > :last-child { grid-column: 3; text-align: right; }
+    .board-simulation { display: flex; justify-content: center; align-items: center; gap: .35rem; min-width: 0; text-align: center; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .board-simulation[hidden], .board-simulation-progress[hidden] { display: none; }
+    .board-simulation-progress { appearance: none; flex: 0 0 1rem; width: 1rem; height: 1rem; border: 2px solid var(--cp-border-strong); border-top-color: var(--cp-accent); border-radius: 50%; background: transparent; animation: simulation-spin 1s linear infinite; }
+    .board-simulation-progress::-webkit-progress-bar, .board-simulation-progress::-webkit-progress-value { background: transparent; }
+    .board-simulation-progress::-moz-progress-bar { background: transparent; }
+    @keyframes simulation-spin { to { transform: rotate(1turn); } }
+    @media (prefers-reduced-motion: reduce) { .board-simulation-progress { animation-duration: 6s; } }
+    @media (forced-colors: active) { .board-simulation-progress { border-color: CanvasText; border-top-color: transparent; } }
     .board-area { position: relative; }
     .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
     .board.finished { opacity: .3; }
@@ -149,6 +158,9 @@
     .simulation-settings input { accent-color: var(--cp-accent); }
     .simulation-settings select, .simulation-settings button { padding: .5rem .75rem; }
     .simulation-settings input[type="number"] { width: 10rem; max-width: 100%; min-height: 2.75rem; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); color: var(--cp-text); }
+    .simulation-help-panel { margin-top: .5rem; }
+    .simulation-help-panel > summary { width: fit-content; min-width: 2.75rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); cursor: pointer; font-weight: 700; }
+    .simulation-help-panel > summary:hover { border-color: var(--cp-accent); }
     .simulation-panel p { margin: .5rem 0; }
     .simulation-panel ol { margin: .5rem 0 0; padding-left: 1.5rem; }
     .simulation-panel li { overflow-wrap: anywhere; }

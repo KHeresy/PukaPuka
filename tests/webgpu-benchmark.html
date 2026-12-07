@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>WebGPU 棋面評分測試</title></head>
+<body>
+  <main>
+    <h1>WebGPU 棋面評分測試</h1>
+    <p>比較 CPU 與 WebGPU 對同一批非終局棋面評分；此測試不執行棋步搜尋。</p>
+    <button id="run" type="button">開始測試</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <pre id="results"></pre>
+  </main>
+  <script src="webgpu-benchmark.js"></script>
+</body>
+</html>

@@ -25,6 +25,50 @@ function empty() {
   return game;
 }
 
+test('nonterminal evaluation scores pieces, advancement and reserves for both perspectives', () => {
+  const game = empty();
+  game.board[0][2] = { side: 'left', type: 'leader' };
+  game.board[2][2] = { side: 'right', type: 'leader' };
+  game.board[0][0] = { side: 'left', type: 'whale' };
+  game.board[0][1] = { side: 'left', type: 'dolphin' };
+  game.board[1][0] = { side: 'left', type: 'gold' };
+  game.board[1][1] = { side: 'right', type: 'whale' };
+  game.board[1][2] = { side: 'right', type: 'dolphin' };
+  game.board[1][3] = { side: 'right', type: 'turtle' };
+  assert.equal(search.evaluate(game, 'left'), 80);
+  assert.equal(search.evaluate(game, 'right'), -80);
+  game.board = Array.from({ length: 3 }, () => Array(4).fill(null));
+  game.board[0][0] = { side: 'left', type: 'leader' };
+  game.board[2][3] = { side: 'right', type: 'leader' };
+  game.reserves.left = ['whale', 'whale', 'dolphin', 'dolphin', 'turtle', 'turtle'];
+  assert.equal(search.evaluate(game, 'left'), 560);
+  assert.equal(search.evaluate(game, 'right'), -560);
+});
+
+test('external leaf evaluation preserves search results, node limits and repetition', () => {
+  for (const rows of [3, 4]) for (const limit of [20, 30000]) {
+    const game = gameEngine.createGame(rows);
+    const action = search.actions(game)[0];
+    const child = structuredClone(game);
+    assert.equal(gameEngine.move(child, action.fromRow, action.fromCol, action.row, action.col), true);
+    game.history[gameEngine.positionKey(child)] = 2;
+    const original = JSON.stringify(game);
+    const iterator = search.search(game, 2, limit, { externalEvaluation: true });
+    let step, score, count = 0;
+    do {
+      step = iterator.next(score);
+      score = undefined;
+      if (step.value?.status === 'evaluate') {
+        count++;
+        score = search.evaluate(step.value.game, step.value.perspective);
+      }
+    } while (!step.done);
+    assert.ok(count > 0);
+    assert.equal(JSON.stringify(step.value), JSON.stringify(finish(game, 2, limit)));
+    assert.equal(JSON.stringify(game), original);
+  }
+});
+
 test('scores every legal action at the same depth without mutating the real game', () => {
   for (const rows of [3, 4]) {
     const game = gameEngine.createGame(rows);

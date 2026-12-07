@@ -35,7 +35,7 @@
     <div class="arena">
       <aside class="panel" data-reserve-side="left"><h2>左方夥伴</h2><p class="muted">向右前進 →</p><button id="reserve-target-left" type="button" hidden>放入左方夥伴區</button><div id="reserve-left" class="reserve"></div></aside>
       <section class="board-panel" aria-label="遊戲棋盤">
-        <div class="board-head"><span>左方 →</span><span>← 右方</span></div>
+        <div class="board-head"><span>左方 →</span><span id="board-simulation" class="board-simulation" hidden><progress id="board-simulation-progress" class="board-simulation-progress" aria-label="棋步模擬進行中"></progress><span id="board-simulation-text"></span></span><span>← 右方</span></div>
         <div class="board-area">
           <div id="board" class="board"></div>
           <div id="result-overlay" class="result-overlay" aria-hidden="true" hidden>
@@ -49,6 +49,8 @@
       <h2 id="simulation-title">棋步模擬</h2>
       <div class="simulation-settings">
         <label><input id="simulation-live" type="checkbox"> 即時模擬</label>
+        <label for="simulation-backend">評分裝置</label>
+        <select id="simulation-backend" aria-describedby="simulation-backend-help"><option value="cpu">CPU</option><option value="gpu">GPU（實驗）</option></select>
         <label for="simulation-depth">模擬步數</label>
         <select id="simulation-depth" aria-describedby="simulation-help">
           <option value="1">1 步</option><option value="2">2 步</option><option value="3" selected>3 步</option><option value="4">4 步</option><option value="5">5 步</option>
@@ -64,12 +66,20 @@
         </select>
         <label for="simulation-nodes">節點上限</label>
         <input id="simulation-nodes" type="number" min="1" max="9007199254740991" step="1" value="30000" required aria-describedby="simulation-node-help" aria-invalid="false">
+        <label for="simulation-gpu-memory">GPU 記憶體預算（MiB）</label>
+        <input id="simulation-gpu-memory" type="number" min="1" max="16384" step="1" value="256" required disabled aria-describedby="simulation-gpu-memory-help" aria-invalid="false">
         <button id="simulation-run" type="button">模擬目前局面</button>
       </div>
-      <p id="simulation-node-help" class="muted">節點上限須為 1 至 9007199254740991 的整數；設定越高，搜尋可能耗時越久。</p>
-      <p id="simulation-help" class="muted">每一步為一方的一次行動（含配置）；分數從目前行動方的角度計算，越高越有利。棋子或夥伴上顯示其最佳行動分數；選取後，棋盤顯示各目的地的分數。低於 -999 分以紅字、高於 999 分以藍字顯示。這是 CPU 估分，不是勝率。搜尋達到節點上限時，可能無法完成所設定的步數。</p>
+      <details id="simulation-help-panel" class="simulation-help-panel">
+        <summary aria-label="棋步模擬設定說明">?</summary>
+        <p id="simulation-node-help" class="muted">節點上限須為 1 至 9007199254740991 的整數；設定越高，搜尋可能耗時越久。</p>
+        <p id="simulation-gpu-memory-help" class="muted">GPU buffer 預算為 1 至 16384 MiB（1024 MiB = 1 GiB），包含棋步、掃描與讀回緩衝區；預設 256 MiB。不是顯卡總顯存，也不包含 CPU 副本及驅動內部記憶體。請保留其他程式所需空間；深入搜尋也須提高節點上限，且仍受裝置單一 buffer 限制。</p>
+        <p id="simulation-backend-help" class="muted">GPU 模式使用 WebGPU 逐層 BFS 展開、批次評分及 minimax 回推，三次重複由 CPU 判斷。依記憶體預算申請裝置支援的 buffer 額度，不再固定限制總節點容量。BFS 不做 alpha-beta 剪枝，可能比 CPU 慢；僅顯示完整深度。GPU 不可用時會提示並改用 CPU。</p>
+        <p id="simulation-help" class="muted">每一步為一方的一次行動（含配置）；分數從目前行動方的角度計算，越高越有利。棋子或夥伴上顯示其最佳行動分數；選取後，棋盤顯示各目的地的分數。低於 -999 分以紅字、高於 999 分以藍字顯示。這是估分，不是勝率。搜尋達到節點上限時，可能無法完成所設定的步數。</p>
+      </details>
       <p id="simulation-status" role="status" aria-live="polite"></p>
       <p id="simulation-time" hidden></p>
+      <p id="simulation-memory" class="muted" hidden></p>
       <ol id="simulation-results" aria-label="棋步評分"></ol>
     </section>
     <details id="position-panel" class="position-panel">
