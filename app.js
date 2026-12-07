@@ -24,6 +24,48 @@
       const positionMessage = document.getElementById('position-message');
       let game = PukaGame.createGame(Number(size.value)), selected = null, editing = false, setupMessage = '', setupPiece = null;
       let drag = null;
+      const simulation = PukaSimulation.create(() => ({ game, editing }), updateSimulationScores);
+
+      function updateSimulationScores(scores) {
+        for (const button of document.querySelectorAll('#board .cell, .reserve button')) {
+          button.querySelector('.simulation-score')?.remove();
+          if (button.dataset.simulationLabel) button.setAttribute('aria-label', button.dataset.simulationLabel);
+        }
+        if (editing || game.result) return;
+        const indicators = new Map();
+        function record(id, score, description) {
+          const current = indicators.get(id);
+          if (!current || score > current.score) indicators.set(id, { score, description });
+        }
+        for (const { action, score } of scores) {
+          if (!selected) {
+            if (action.kind === 'move') record(`cell-${action.fromRow}-${action.fromCol}`, score, '最佳行動分數');
+            else game.reserves[game.turn].forEach((type, index) => {
+              if (type === action.piece) record(`reserve-${game.turn}-${index}`, score, '最佳行動分數');
+            });
+          } else {
+            const matches = selected.kind === 'board'
+              ? action.kind === 'move' && action.fromRow === selected.row && action.fromCol === selected.col
+              : action.kind === 'drop' && action.piece === game.reserves[game.turn][selected.index];
+            if (!matches) continue;
+            record(`cell-${action.row}-${action.col}`, score, '此行動分數');
+          }
+        }
+        for (const [id, { score, description }] of indicators) {
+          const button = document.getElementById(id);
+          if (!button) continue;
+          const text = `${score > 0 ? '+' : ''}${score}`;
+          if (!button.dataset.simulationLabel) button.dataset.simulationLabel = button.getAttribute('aria-label');
+          button.setAttribute('aria-label', `${button.dataset.simulationLabel}，${description} ${text} 分`);
+          const badge = document.createElement('span');
+          badge.className = 'simulation-score';
+          const colorClass = PukaSimulation.scoreClass(score);
+          if (colorClass) badge.classList.add(colorClass);
+          badge.setAttribute('aria-hidden', 'true');
+          badge.textContent = text;
+          button.append(badge);
+        }
+      }
 
       function availablePieces(side, type) {
         if (type === 'leader') return game.board.some(row => row.some(piece => piece?.side === side && piece.type === type)) ? 0 : 1;
@@ -196,6 +238,7 @@
         undoButton.disabled = editing || !game.undoStack.length;
         currentPosition.value = PukaPosition.toText(game, { editing });
         positionMessage.textContent = '';
+        simulation.refresh();
         if (editing) {
           status.textContent = setupMessage || '設定初始盤面';
           hint.textContent = '選取或拖曳棋子到浮台、夥伴區或放回上方；雙方各需一名隊長。';
@@ -259,6 +302,7 @@
             reserve.append(button);
           });
         }
+        updateSimulationScores(simulation.getScores());
         if (focusId) document.getElementById(focusId)?.focus();
       }
       function selectCell(row, col) {

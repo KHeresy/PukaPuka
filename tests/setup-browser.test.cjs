@@ -152,6 +152,85 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     const movableCells = () => evaluate("Array.from(document.querySelectorAll('#board .movable'), cell => cell.id)");
     const defaultPosition = 'PUKA1-02804169037000000000000001000000';
     assert.equal(await evaluate("document.querySelector('#current-position').value"), defaultPosition, 'Page opens with the requested position');
+    const simulationStatus = () => evaluate("document.querySelector('#simulation-status').textContent");
+    const waitForSimulation = async pattern => {
+      for (let i = 0; i < 200; i++) {
+        const text = await simulationStatus();
+        if (pattern.test(text)) return text;
+        if (/模擬失敗/.test(text)) throw new Error(text);
+        await pause(50);
+      }
+      throw new Error(`Simulation did not finish: ${await simulationStatus()}`);
+    };
+    assert.equal(await evaluate("document.querySelector('#simulation-live').checked"), false);
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('#simulation-depth').options, option => Number(option.value))"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    await evaluate("document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    await waitForSimulation(/已完成 2 步.*模擬完成/);
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), await evaluate('PukaSearch.actions(PukaGame.createGame(3)).length'));
+    const expectedScores = await evaluate(`(() => {
+      const iterator = PukaSearch.search(PukaGame.createGame(3), 2);
+      let step; do { step = iterator.next(); } while (!step.done);
+      return step.value.scores;
+    })()`);
+    const formatScore = score => `${score > 0 ? '+' : ''}${score}`;
+    const pieceActions = expectedScores.filter(({ action }) => action.kind === 'move' && action.fromRow === 1 && action.fromCol === 1);
+    assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), formatScore(Math.max(...pieceActions.map(item => item.score))));
+    assert.match(await label('#cell-1-1'), /最佳行動分數/);
+    const originalResults = await evaluate("document.querySelector('#simulation-results').textContent");
+    await click('#cell-1-0');
+    assert.equal(await evaluate("document.querySelector('#simulation-results').textContent"), originalResults, 'Selection alone does not invalidate results');
+    await click('#cell-1-1');
+    for (const { action, score } of pieceActions) {
+      const selector = `#cell-${action.row}-${action.col}`;
+      assert.equal(await evaluate(`document.querySelector('${selector} .simulation-score').textContent`), formatScore(score));
+      assert.match(await label(selector), /此行動分數/);
+    }
+    assert.equal(await evaluate("document.querySelector('#cell-1-0 .simulation-score')"), null, 'Other pieces do not show best scores while selecting a destination');
+    await click('#cell-1-2');
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0, 'Move invalidates manual results');
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0);
+    await click('#undo');
+    await click('#simulation-live');
+    await waitForSimulation(/已完成 2 步.*模擬完成/);
+    await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
+    await click('#cell-1-1');
+    await click('#cell-1-2');
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
+    assert.equal(await evaluate("document.querySelector('#status').textContent"), '右方的回合');
+    await click('#simulation-live');
+    assert.match(await simulationStatus(), /已關閉/);
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Disabling live simulation clears scores');
+    await click('#undo');
+    await evaluate(`window.originalWorker = window.Worker;
+      window.Worker = class { postMessage() { window.staleWorker = this; } terminate() {} }`);
+    await click('#simulation-run');
+    await evaluate("document.querySelector('#cell-1-1').focus(); window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
+    assert.equal(await evaluate('document.activeElement.id'), 'cell-1-1', 'Publishing scores preserves keyboard focus');
+    assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), '-99999');
+    await evaluate("document.querySelector('#simulation-depth').value = '2'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Changing depth clears old scores');
+    await evaluate("document.querySelector('#simulation-depth').value = '1'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    await evaluate("window.staleWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: -99999 }] } })");
+    await click('#cell-1-1');
+    await click('#cell-1-2');
+    await evaluate("window.staleWorker.onmessage({ data: { status: 'complete', depth: 1, nodes: 1, scores: [{ action: { kind: 'move', piece: 'turtle', fromRow: 1, fromCol: 1, row: 1, col: 2 }, score: 99999 }] } })");
+    assert.doesNotMatch(await simulationStatus(), /模擬完成/, 'Cancelled worker cannot publish stale results');
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0);
+    await click('#undo');
+    await evaluate("window.Worker = class { constructor() { throw new Error('unavailable'); } }");
+    await click('#simulation-run');
+    assert.match(await waitForSimulation(/已完成 1 步.*模擬完成/), /主執行緒分段/);
+    await evaluate('window.Worker = window.originalWorker');
+    await click('#simulation-live');
+    await click('#setup');
+    assert.match(await simulationStatus(), /開局設定期間無法模擬/);
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0);
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Editing clears scores');
+    await click('#simulation-live');
+    await click('#restart');
     assert.deepEqual(await movableCells(), ['cell-1-0', 'cell-1-1', 'cell-2-0']);
     assert.match(await label('#cell-2-0'), /可移動/);
     assert.doesNotMatch(await label('#cell-0-3'), /可移動/);
@@ -238,8 +317,12 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.deepEqual(await movableCells(), ['cell-0-1', 'cell-1-0'], 'A blocked friendly piece is not highlighted');
     assert.doesNotMatch(await label('#cell-0-0'), /可移動/);
     await assertDirections('#cell-0-0', ['右']);
+    await click('#simulation-run');
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
     await click('#cell-1-0');
     assert.equal(await evaluate("document.querySelector('#cell-1-1').classList.contains('target')"), true);
+    assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), '+99999', 'Capture target shows its winning score');
+    assert.match(await label('#cell-1-1'), /右方隊長.*此行動分數 \+99999 分/);
     await assertGreenTarget('#cell-1-1');
     await assertDirections('#cell-1-1', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
     const captureColors = await evaluate("({ background: getComputedStyle(document.querySelector('#cell-1-1')).backgroundColor, name: getComputedStyle(document.querySelector('#cell-1-1 .piece-name')).color, owner: getComputedStyle(document.querySelector('#cell-1-1 .owner')).color })");
@@ -247,6 +330,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.ok(contrast(captureColors.owner, captureColors.background) >= 4.5);
     await click('#cell-1-1');
     assert.deepEqual(await movableCells(), [], 'Finished games do not highlight movable pieces');
+    assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Finished games clear scores');
     await click('#undo');
     assert.deepEqual(await movableCells(), ['cell-0-1', 'cell-1-0']);
     await click('#setup');
@@ -338,7 +422,11 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.match(await label('#reserve-right-0'), /鯨魚/);
     assert.match(await label('#reserve-right-1'), /海豚/);
     assert.match(await label('#reserve-right-2'), /烏龜/);
+    await click('#simulation-run');
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
+    assert.match(await label('#reserve-left-0'), /最佳行動分數/);
     await click('#reserve-left-0');
+    assert.match(await label('#cell-0-0'), /此行動分數/);
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`);
       await assertGreenTarget('#cell-0-0', '可配置');
@@ -452,8 +540,12 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#load-position');
     assert.equal(await positionText(), savedPosition, 'Cancel leaves the game unchanged');
     await evaluate('window.confirm = () => true');
+    await click('#simulation-live');
     await click('#load-position');
     assert.equal(await positionText(), promotedPosition);
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), await evaluate(`PukaSearch.actions(PukaPosition.fromText(${JSON.stringify(promotedPosition)}).game).length`));
+    await click('#simulation-live');
     await assertDirections('#cell-1-3', ['上', '右上', '左', '右', '下', '右下']);
     assert.equal(await evaluate("document.querySelector('#status').textContent"), '右方的回合');
     assert.equal(await evaluate("document.querySelector('#undo').disabled"), true);
@@ -484,6 +576,109 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.match(await evaluate("document.querySelector('#status').textContent"), /各須有一名隊長/);
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 600, deviceScaleFactor: 1, mobile: true });
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'Encoding fields do not overflow mobile layout');
+
+    await evaluate("document.querySelector('#size').value = '3'");
+    await click('#setup');
+    for (const [piece, cell] of [['left-leader', '1-0'], ['right-leader', '1-3']]) {
+      await click(`#setup-${piece}-1`);
+      await click(`#cell-${cell}`);
+    }
+    for (let i = 0; i < 2; i++) {
+      await click('#setup-left-whale-1');
+      await click('#reserve-target-left');
+    }
+    await click('#start-setup');
+    await click('#simulation-run');
+    await waitForSimulation(/已完成 1 步.*模擬完成/);
+    const dropScores = await evaluate(`(() => {
+      const iterator = PukaSearch.search(PukaPosition.fromText(document.querySelector('#current-position').value).game, 1);
+      let step; do { step = iterator.next(); } while (!step.done);
+      return step.value.scores.filter(item => item.action.kind === 'drop' && item.action.piece === 'whale');
+    })()`);
+    const bestDrop = formatScore(Math.max(...dropScores.map(item => item.score)));
+    for (const index of [0, 1]) {
+      assert.equal(await evaluate(`document.querySelector('#reserve-left-${index} .simulation-score').textContent`), bestDrop);
+      assert.match(await label(`#reserve-left-${index}`), /最佳行動分數/);
+    }
+    await click('#reserve-left-1');
+    for (const { action, score } of dropScores) {
+      assert.equal(await evaluate(`document.querySelector('#cell-${action.row}-${action.col} .simulation-score').textContent`), formatScore(score), 'Duplicate reserve uses the shared piece-type scores');
+    }
+    assert.equal(await evaluate("document.querySelector('#reserve-left-0 .simulation-score')"), null);
+    await click('#reserve-left-1');
+    await evaluate(`window.Worker = class { postMessage(data) { window.scoreWorker = this; window.scoreRequest = data; } terminate() {} }`);
+    await evaluate("document.querySelector('#simulation-depth').value = '10'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
+    await click('#simulation-run');
+    assert.equal(await evaluate('window.scoreRequest.depth'), 10, 'Selected 10-ply depth is sent to the worker');
+    await evaluate(`window.scoreWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [
+      { action: { kind: 'move', piece: 'leader', fromRow: 1, fromCol: 0, row: 0, col: 0 }, score: -99999 },
+      { action: { kind: 'drop', piece: 'whale', index: 0, row: 0, col: 1 }, score: 99999 }
+    ] } })`);
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`);
+      const badgeStyles = await evaluate(`Array.from(document.querySelectorAll('.simulation-score'), badge => {
+        const style = getComputedStyle(badge), box = badge.getBoundingClientRect(), parent = badge.parentElement.getBoundingClientRect();
+        return { color: style.color, background: style.backgroundColor, left: box.left - parent.left, right: parent.right - box.right, top: box.top - parent.top, bottom: parent.bottom - box.bottom };
+      })`);
+      assert.equal(badgeStyles.length, 3);
+      for (const badge of badgeStyles) {
+        assert.ok(contrast(badge.color, badge.background) >= 4.5, `${theme} score contrast`);
+        assert.ok(Math.min(badge.left, badge.right, badge.top, badge.bottom) >= -0.5, `${theme} score stays inside its button`);
+      }
+      assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cell .simulation-score')).every(badge => {
+        const score = badge.getBoundingClientRect();
+        return Array.from(badge.parentElement.querySelectorAll('.symbol, .piece-name, .owner')).every(element => {
+          const other = element.getBoundingClientRect();
+          return score.bottom <= other.top || other.bottom <= score.top || score.right <= other.left || other.right <= score.left;
+        });
+      })`), true, `${theme} score does not cover piece content`);
+    }
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    assert.equal(await evaluate("Array.from(document.querySelectorAll('.simulation-score')).every(badge => badge.checkVisibility())"), true, 'Scores remain visible in forced colors');
+    await send('Emulation.setEmulatedMedia', { features: [] });
+    await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 1200, deviceScaleFactor: 1, mobile: true });
+    await evaluate("document.documentElement.style.fontSize = '200%'");
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('.simulation-score')).every(badge => {
+      const score = badge.getBoundingClientRect(), parent = badge.parentElement.getBoundingClientRect();
+      return score.left >= parent.left - .5 && score.right <= parent.right + .5 && score.top >= parent.top - .5 && score.bottom <= parent.bottom + .5;
+    })`), true, 'Scores fit their buttons at 200% text size');
+    await evaluate("document.documentElement.style.fontSize = ''");
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`);
+      for (const score of [-1000, -999, -998, 0, 998, 999, 1000]) {
+        await evaluate(`window.scoreWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [
+          { action: { kind: 'move', piece: 'leader', fromRow: 1, fromCol: 0, row: 0, col: 0 }, score: ${score} }
+        ] } })`);
+        const styles = await evaluate(`(() => {
+          const badge = document.querySelector('#cell-1-0 .simulation-score');
+          const listScore = document.querySelector('#simulation-results li span');
+          return [badge, listScore].map(element => ({ text: element.textContent, color: getComputedStyle(element).color,
+            background: getComputedStyle(element === badge ? element : document.querySelector('.simulation-panel')).backgroundColor,
+            neutral: getComputedStyle(element.parentElement).color }));
+        })()`);
+        for (const style of styles) {
+          assert.equal(style.text, formatScore(score));
+          assert.ok(contrast(style.color, style.background) >= 4.5, `${theme} score ${score} contrast`);
+          const [red, , blue] = style.color.match(/\d+/g).map(Number);
+          if (score < -999) assert.ok(red > blue, `${score} is red`);
+          else if (score > 999) assert.ok(blue > red, `${score} is blue`);
+          else assert.equal(style.color, style.neutral, `${score} remains neutral`);
+        }
+        assert.ok((await label('#cell-1-0')).includes(`最佳行動分數 ${formatScore(score)} 分`));
+      }
+    }
+    await evaluate(`window.scoreWorker.onmessage({ data: { status: 'progress', depth: 1, nodes: 1, scores: [
+      { action: { kind: 'move', piece: 'leader', fromRow: 1, fromCol: 0, row: 0, col: 0 }, score: -1000 },
+      { action: { kind: 'move', piece: 'leader', fromRow: 1, fromCol: 0, row: 0, col: 1 }, score: 1000 },
+      { action: { kind: 'drop', piece: 'whale', index: 0, row: 2, col: 0 }, score: -1000 }
+    ] } })`);
+    assert.equal(await evaluate("document.querySelector('#reserve-left-0 .simulation-score').classList.contains('score-negative')"), true);
+    await click('#cell-1-0');
+    assert.equal(await evaluate("document.querySelector('#cell-0-0 .simulation-score').classList.contains('score-negative')"), true);
+    assert.equal(await evaluate("document.querySelector('#cell-0-1 .simulation-score').classList.contains('score-positive')"), true);
+    await click('#reserve-left-1');
+    assert.equal(await evaluate("document.querySelector('#cell-2-0 .simulation-score').classList.contains('score-negative')"), true);
+    await evaluate('window.Worker = window.originalWorker');
     assert.deepEqual(exceptions, []);
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {

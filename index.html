@@ -45,6 +45,18 @@
       </section>
       <aside class="panel" data-reserve-side="right"><h2>右方夥伴</h2><p class="muted">← 向左前進</p><button id="reserve-target-right" type="button" hidden>放入右方夥伴區</button><div id="reserve-right" class="reserve"></div></aside>
     </div>
+    <section class="simulation-panel" aria-labelledby="simulation-title">
+      <h2 id="simulation-title">棋步模擬</h2>
+      <div class="simulation-settings">
+        <label><input id="simulation-live" type="checkbox"> 即時模擬</label>
+        <label for="simulation-depth">模擬步數</label>
+        <select id="simulation-depth" aria-describedby="simulation-help"><option value="1">1 步</option><option value="2">2 步</option><option value="3" selected>3 步</option><option value="4">4 步</option><option value="5">5 步</option><option value="6">6 步</option><option value="7">7 步</option><option value="8">8 步</option><option value="9">9 步</option><option value="10">10 步</option></select>
+        <button id="simulation-run" type="button">模擬目前局面</button>
+      </div>
+      <p id="simulation-help" class="muted">每一步為一方的一次行動（含配置）；分數從目前行動方的角度計算，越高越有利。棋子或夥伴上顯示其最佳行動分數；選取後，棋盤顯示各目的地的分數。低於 -999 分以紅字、高於 999 分以藍字顯示。這是 CPU 估分，不是勝率。</p>
+      <p id="simulation-status" role="status" aria-live="polite"></p>
+      <ol id="simulation-results" aria-label="棋步評分"></ol>
+    </section>
     <details id="position-panel" class="position-panel">
       <summary>局面編碼</summary>
       <div class="position-content">
@@ -76,6 +88,8 @@
   </main>
   <script src="game-engine.js"></script>
   <script src="position-codec.js"></script>
+  <script src="simulation-search.js"></script>
+  <script src="simulation-ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
