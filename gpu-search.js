@@ -26,6 +26,39 @@
     return `[[${rows.join(',')}],${reserves[0]},${reserves[1]},"${state & 4096 ? 'right' : 'left'}",${pending ? JSON.stringify(pending === 1 ? 'left' : 'right') : 'null'}]`;
   }
 
+  function prepareHistory(history) {
+    const packed = new Map();
+    for (const [key, count] of Object.entries(history)) {
+      const data = JSON.parse(key);
+      if (!Array.isArray(data) || data.length !== 5 || !Array.isArray(data[0]) ||
+          !Array.isArray(data[1]) || !Array.isArray(data[2]) || !Number.isSafeInteger(count) || count < 1) {
+        throw new Error('重複局面歷史資料不正確。');
+      }
+      const game = {
+        rows: data[0].length,
+        board: data[0].map(row => {
+          if (!Array.isArray(row)) throw new Error('重複局面歷史棋盤不正確。');
+          return row.map(cell => {
+            if (cell === '-') return null;
+            if (typeof cell !== 'string') throw new Error('重複局面歷史棋子不正確。');
+            const [side, type, extra] = cell.split(':');
+            if (extra !== undefined) throw new Error('重複局面歷史棋子不正確。');
+            return { side, type };
+          });
+        }),
+        reserves: { left: data[1], right: data[2] }, turn: data[3], pending: data[4], result: null
+      };
+      const words = PukaPosition.encodePosition(game);
+      if (positionKey(words) !== key) throw new Error('重複局面歷史鍵不是標準格式。');
+      let first = packed.get(words[0]);
+      if (!first) packed.set(words[0], first = new Map());
+      let second = first.get(words[1]);
+      if (!second) first.set(words[1], second = new Map());
+      second.set(words[2], count);
+    }
+    return packed;
+  }
+
   function actionCode(action) {
     const target = action.row * 4 + action.col;
     return action.kind === 'move'
@@ -34,13 +67,15 @@
   }
 
   function markRepetitions(words, layers, history) {
+    const draws = [];
     for (let offset = 0; offset < words.length; offset += stride) {
       if (!words[offset + 7]) continue;
-      let count = (history[positionKey(words, offset)] || 0) + 1;
+      let count = (history.get(words[offset])?.get(words[offset + 1])?.get(words[offset + 2]) || 0) + 1;
       let parent = words[offset + 4];
-      // The root occurrence is already included in the real game's history.
-      for (let level = layers.length - 1; level > 0 && count < 3; level--) {
-        const ancestors = layers[level].words;
+      // Turns alternate; the root occurrence is already in the real game's history.
+      for (let level = layers.length - 1; level > 1 && count < 3; level -= 2) {
+        parent = layers[level].words[parent * stride + 4];
+        const ancestors = layers[level - 1].words;
         const index = parent * stride;
         if (ancestors[index] === words[offset] && ancestors[index + 1] === words[offset + 1] &&
             ancestors[index + 2] === words[offset + 2]) count++;
@@ -49,9 +84,11 @@
       if (count >= 3) {
         words[offset + 3] = 1 | (3 << 9) | (4 << 11);
         words[offset + 6] = 0;
+        draws.push(offset / stride);
       }
       words[offset + 7] = 0;
     }
+    return Uint32Array.from(draws);
   }
 
   async function* search(source, depth, maxNodes, gpu) {
@@ -61,6 +98,7 @@
     if (source.result) return { status: 'finished', nodes, ...completed };
     const actions = PukaSearch.actions(source);
     if (!actions.length) return { status: 'no-moves', nodes, ...completed };
+    const history = prepareHistory(source.history);
     const root = new Uint32Array(stride);
     root.set(PukaPosition.encodePosition(source));
     const layers = [await gpu.upload(root)];
@@ -83,8 +121,8 @@
         const child = await gpu.expand(parent, plan, ply, source.turn);
         layers.push(child);
         nodes += plan.total;
-        markRepetitions(child.words, layers.slice(0, -1), source.history);
-        await gpu.update(child);
+        const draws = markRepetitions(child.words, layers.slice(0, -1), history);
+        await gpu.update(child, draws);
         const values = await gpu.reduce(layers, source.turn);
         const byAction = new Map();
         for (let i = 0; i < values.length; i++) byAction.set(layers[1].words[i * stride + 5], values[i]);
@@ -103,5 +141,5 @@
     }
   }
 
-  globalThis.PukaGpuSearch = { search, positionKey, actionCode, markRepetitions };
+  globalThis.PukaGpuSearch = { search, positionKey, actionCode, prepareHistory, markRepetitions };
 })();

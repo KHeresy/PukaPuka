@@ -158,6 +158,14 @@
       if (index < arrayLength(&input)) { let unused = enumerate(index, true); }
     }
     @compute @workgroup_size(64)
+    fn markDraws(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+      let index = id.x + id.y * groups.x * 64u;
+      if (index >= arrayLength(&prefix)) { return; }
+      let node = prefix[index];
+      output[node].position.w = 1u | (3u << 9u) | (4u << 11u);
+      output[node].score = 0i;
+    }
+    @compute @workgroup_size(64)
     fn reduce(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
       let index = id.x + id.y * groups.x * 64u;
       if (index >= arrayLength(&output)) { return; }
@@ -230,7 +238,7 @@
       const errors = compilation.messages.filter(message => message.type === 'error');
       if (errors.length) throw new Error(errors.map(message => `WGSL 第 ${message.lineNum} 行：${message.message}`).join('\n'));
       const pipelines = {};
-      for (const entryPoint of ['countMoves', 'scan', 'expand', 'reduce']) {
+      for (const entryPoint of ['countMoves', 'scan', 'expand', 'markDraws', 'reduce']) {
         pipelines[entryPoint] = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
       }
       const dummy = await scoped(device, () => buffer(32));
@@ -314,8 +322,20 @@
           } catch (error) { destroyBuffer(value); throw error; }
           finally { destroyBuffer(params); }
         },
-        async update(layer) {
-          await scoped(device, () => { check(); device.queue.writeBuffer(layer.buffer, 0, layer.words); });
+        async update(layer, draws) {
+          if (!draws.length) return;
+          if (allocatedBytes + draws.byteLength > memoryBudgetBytes ||
+              draws.byteLength > device.limits.maxBufferSize ||
+              draws.byteLength > device.limits.maxStorageBufferBindingSize) {
+            await scoped(device, () => { check(); device.queue.writeBuffer(layer.buffer, 0, layer.words); });
+            return;
+          }
+          const indices = await scoped(device, () => buffer(draws.byteLength));
+          try {
+            await scoped(device, () => device.queue.writeBuffer(indices, 0, draws));
+            await submit(encoder => dispatch(encoder, 'markDraws', draws.length,
+              [[1, layer.buffer], [3, indices]]));
+          } finally { destroyBuffer(indices); }
         },
         async reduce(layers, side) {
           const params = await scoped(device, () => buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));

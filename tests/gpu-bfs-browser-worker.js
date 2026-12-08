@@ -195,7 +195,41 @@ self.onmessage = async () => {
     }
     const reduced = await gpu.reduce([null, parent, child], 'left');
     if (reduced.some(value => value !== cpuResult(opening, 1).scores[0].score)) throw new Error('2D reduction indexing failed');
+    await gpu.update(child, new Uint32Array());
+    child.words[3] = 1 | (3 << 9) | (4 << 11);
+    child.words[6] = 0;
+    await gpu.update(child, new Uint32Array([0]));
+    const oneDraw = await gpu.reduce([null, parent, child], 'left');
+    const expectedFirst = Math.max(...Array.from({ length: 4 }, (_, index) => child.words[index * 8 + 6] | 0));
+    if (oneDraw[0] !== expectedFirst || oneDraw.slice(1).some((value, index) => value !== reduced[index + 1])) {
+      throw new Error('Single sparse draw update changed unrelated parents');
+    }
+    const drawIndices = Uint32Array.from({ length: 516 }, (_, index) => index);
+    for (const index of drawIndices) {
+      child.words[index * 8 + 3] = 1 | (3 << 9) | (4 << 11);
+      child.words[index * 8 + 6] = 0;
+    }
+    await gpu.update(child, drawIndices);
+    const drawn = await gpu.reduce([null, parent, child], 'left');
+    if (drawn.some(value => value !== 0)) throw new Error('2D sparse draw update failed');
+    const drawPlan = await gpu.plan(child);
+    if (drawPlan.total !== 0 || drawPlan.blocked) throw new Error('Sparse draw results not terminal');
     gpu.release(child); gpu.release(parent);
+    gpu.destroy();
+    gpu = await PukaGpuBfs.create(1);
+    const fallbackWords = new Uint32Array(8);
+    fallbackWords.set(PukaPosition.encodePosition(opening));
+    const fallbackLayer = await gpu.upload(fallbackWords);
+    const filler = await gpu.upload(new Uint32Array((gpu.memoryBudgetBytes - gpu.allocatedBytes) / 4));
+    fallbackLayer.words[3] = 1 | (3 << 9) | (4 << 11);
+    fallbackLayer.words[6] = 0;
+    await gpu.update(fallbackLayer, new Uint32Array([0]));
+    gpu.release(filler);
+    const fallbackPlan = await gpu.plan(fallbackLayer);
+    if (fallbackPlan.total !== 0 || fallbackPlan.blocked || gpu.peakGpuBytes > gpu.memoryBudgetBytes) {
+      throw new Error('Full-layer fallback failed under memory budget');
+    }
+    gpu.release(fallbackLayer);
     self.postMessage({ report: { setupMs, checkedChildren, checkedLayers, fixtures,
       checks: checks.map(({ name, depth, nodes, status }) => ({ name, depth, nodes, status })), timings, deepTimings,
       memoryStop: { depth: memoryStopped.depth, nextDepth: memoryStopped.nextDepth, nodes: memoryStopped.nodes,

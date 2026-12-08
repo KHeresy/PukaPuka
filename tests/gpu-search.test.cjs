@@ -178,18 +178,121 @@ test('CPU repetition marking includes real history and ancestors but not sibling
   const root = new Uint32Array(8); root.set(position);
   const ancestor = new Uint32Array(16);
   ancestor.set(position); ancestor.set(position, 8);
+  const parent = new Uint32Array(8); parent.set(position); parent[2] ^= 4096;
   const child = new Uint32Array(8); child.set(position);
   child[4] = 0; child[7] = 1;
-  bfs.markRepetitions(child, [{ words: root }, { words: ancestor }], { [engine.positionKey(game)]: 1 });
+  const layers = [{ words: root }, { words: ancestor }, { words: parent }];
+  assert.deepEqual(Array.from(bfs.markRepetitions(child, layers, bfs.prepareHistory({ [engine.positionKey(game)]: 1 }))), [0]);
   assert.equal((child[3] >>> 9) & 3, 3);
   assert.equal(child[6], 0);
   const sibling = new Uint32Array(8); sibling.set(position); sibling[7] = 1;
-  bfs.markRepetitions(sibling, [{ words: root }, { words: ancestor }], {});
+  assert.equal(bfs.markRepetitions(sibling, layers, bfs.prepareHistory({})).length, 0);
   assert.equal((sibling[3] >>> 9) & 3, 0, 'only one matching ancestor, not both siblings');
   const safe = new Uint32Array(8); safe.set(position); safe[3] = 1 | (1 << 9) | (3 << 11); safe[6] = 99999; safe[7] = 1;
-  bfs.markRepetitions(safe, [{ words: root }], { [engine.positionKey(game)]: 2 });
+  bfs.markRepetitions(safe, [{ words: root }], bfs.prepareHistory({ [engine.positionKey(game)]: 2 }));
   assert.equal(safe[3], 1 | (3 << 9) | (4 << 11));
   assert.equal(safe[6], 0);
+});
+
+test('alternating ancestor checks follow the selected path and exclude the root', () => {
+  const game = engine.createGame(3);
+  const position = codec.encodePosition(game);
+  const make = (opponent, parent = 0) => {
+    const words = new Uint32Array(8);
+    words.set(position); words[2] ^= opponent ? 4096 : 0; words[4] = parent;
+    return words;
+  };
+  const root = make(false), first = make(true), second = make(false), third = make(true);
+  const fourth = make(false), fifth = make(true), child = make(false);
+  const layers = [root, first, second, third, fourth, fifth].map(words => ({ words }));
+  child[7] = 1;
+  assert.deepEqual(Array.from(bfs.markRepetitions(child, layers, bfs.prepareHistory({}))), [0]);
+  assert.equal(child[3], 1 | (3 << 9) | (4 << 11));
+  const once = make(false); once[7] = 1;
+  assert.equal(bfs.markRepetitions(once, layers.slice(0, 4), bfs.prepareHistory({})).length, 0);
+  assert.equal(once[3], 1, 'root is not counted again');
+});
+
+test('packed history compares complete positions and matches string-based repetition marking', () => {
+  for (const rows of [3, 4]) {
+    const game = engine.createGame(rows);
+    const positions = [];
+    for (let turn = 0; turn < 30 && !game.result; turn++) {
+      positions.push({ key: engine.positionKey(game), words: codec.encodePosition(game) });
+      const actions = cpu.actions(game);
+      if (!actions.length) break;
+      const action = actions[(turn * 17 + 3) % actions.length];
+      if (action.kind === 'move') engine.move(game, action.fromRow, action.fromCol, action.row, action.col);
+      else engine.drop(game, action.index, action.row, action.col);
+    }
+    const history = {};
+    positions.forEach((position, index) => { if (index % 3 !== 0) history[position.key] = index % 3; });
+    const packed = bfs.prepareHistory(history);
+    const parents = new Uint32Array(positions.length * 8);
+    const grandparents = new Uint32Array(positions.length * 8);
+    const children = new Uint32Array(positions.length * 8);
+    positions.forEach((position, index) => {
+      grandparents.set(positions[(index + 1) % positions.length].words, index * 8);
+      parents.set(position.words, index * 8);
+      parents[index * 8 + 2] ^= 4096;
+      parents[index * 8 + 4] = index;
+      children.set(position.words, index * 8);
+      children[index * 8 + 4] = index;
+      children[index * 8 + 6] = 123;
+      children[index * 8 + 7] = index % 7 === 0 ? 0 : 1;
+    });
+    const expectedWords = children.slice();
+    for (let offset = 0; offset < expectedWords.length; offset += 8) {
+      if (!expectedWords[offset + 7]) continue;
+      const parent = expectedWords[offset + 4] * 8;
+      const matches = grandparents[parent] === expectedWords[offset] && grandparents[parent + 1] === expectedWords[offset + 1] &&
+        grandparents[parent + 2] === expectedWords[offset + 2];
+      if ((history[bfs.positionKey(expectedWords, offset)] || 0) + 1 + Number(matches) >= 3) {
+        expectedWords[offset + 3] = 1 | (3 << 9) | (4 << 11);
+        expectedWords[offset + 6] = 0;
+      }
+      expectedWords[offset + 7] = 0;
+    }
+    bfs.markRepetitions(children, [{ words: new Uint32Array(8) }, { words: grandparents }, { words: parents }], packed);
+    assert.deepEqual(children, expectedWords);
+  }
+  assert.throws(() => bfs.prepareHistory({ '[]': 1 }), /歷史資料/);
+  assert.throws(() => bfs.prepareHistory({ [engine.positionKey(engine.createGame(3))]: 0 }), /歷史資料/);
+});
+
+test('packed history distinguishes all three words and preserves unsigned board bits', () => {
+  const game = engine.createGame(4);
+  game.board = Array.from({ length: 4 }, () => Array(4).fill(null));
+  game.board[0][3] = { side: 'left', type: 'leader' };
+  game.board[1][0] = { side: 'left', type: 'gold' };
+  game.board[3][2] = { side: 'right', type: 'leader' };
+  game.board[3][3] = { side: 'right', type: 'gold' };
+  game.reserves.left = ['whale', 'whale'];
+  game.reserves.right = ['dolphin', 'dolphin'];
+  game.turn = 'right';
+  game.pending = 'left';
+  const original = codec.encodePosition(game);
+  assert.ok(original[1] >= 0x80000000);
+  const history = bfs.prepareHistory({ [engine.positionKey(game)]: 2 });
+  function marked(position) {
+    const child = new Uint32Array(8);
+    child.set(codec.encodePosition(position));
+    child[7] = 1;
+    bfs.markRepetitions(child, [{ words: new Uint32Array(8) }], history);
+    return (child[3] >>> 11) & 7;
+  }
+  assert.equal(marked(game), 4);
+  const differentState = structuredClone(game);
+  differentState.pending = null;
+  assert.equal(marked(differentState), 0);
+  const differentSecondWord = structuredClone(game);
+  differentSecondWord.board[2][0] = differentSecondWord.board[3][3];
+  differentSecondWord.board[3][3] = null;
+  assert.equal(marked(differentSecondWord), 0);
+  const differentFirstWord = structuredClone(game);
+  differentFirstWord.board[1][1] = differentFirstWord.board[1][0];
+  differentFirstWord.board[1][0] = null;
+  assert.equal(marked(differentFirstWord), 0);
 });
 
 test('terminal frontiers complete a 50-ply request without inventing extra nodes', async () => {
