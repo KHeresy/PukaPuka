@@ -16,8 +16,68 @@
     const boardSimulation = document.getElementById('board-simulation');
     const boardProgress = document.getElementById('board-simulation-progress');
     const boardText = document.getElementById('board-simulation-text');
+    const storageWarning = document.getElementById('simulation-storage-warning');
+    const storageKey = 'pukapuka.simulation-settings.v1';
+    const saved = { live: live.checked, backend: backend.value, depth: depth.value, maxNodes: maxNodes.valueAsNumber, gpuMemory: gpuMemory.valueAsNumber };
     let key = null, revision = 0, worker = null, scores = [];
     let startedAt = 0, timer = null;
+
+    function warnStorage(message, error) {
+      console.warn(message, error);
+      storageWarning.textContent = message;
+      storageWarning.hidden = false;
+    }
+
+    function restoreSettings() {
+      let text;
+      try {
+        text = localStorage.getItem(storageKey);
+      } catch (error) {
+        warnStorage('無法讀取瀏覽器的模擬設定；本次使用預設值。', error);
+        return;
+      }
+      if (text === null) return;
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (error) {
+        warnStorage('儲存的模擬設定格式不正確；本次使用預設值。', error);
+        return;
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        warnStorage('儲存的模擬設定格式不正確；本次使用預設值。', data);
+        return;
+      }
+      const valid = {
+        live: value => typeof value === 'boolean',
+        backend: value => typeof value === 'string' && Array.from(backend.options).some(option => option.value === value),
+        depth: value => typeof value === 'string' && Array.from(depth.options).some(option => option.value === value),
+        maxNodes: value => Number.isSafeInteger(value) && value >= 1,
+        gpuMemory: value => Number.isInteger(value) && value >= 1 && value <= 16384
+      };
+      for (const name of Object.keys(saved)) {
+        if (!(name in data)) continue;
+        if (valid[name](data[name])) saved[name] = data[name];
+        else warnStorage('儲存的部分模擬設定無效；已使用該項的預設值。', name);
+      }
+      live.checked = saved.live;
+      backend.value = saved.backend;
+      depth.value = saved.depth;
+      maxNodes.value = String(saved.maxNodes);
+      gpuMemory.value = String(saved.gpuMemory);
+    }
+
+    function saveSetting(name, value) {
+      saved[name] = value;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(saved));
+        storageWarning.hidden = true;
+      } catch (error) {
+        warnStorage('無法儲存模擬設定；重新載入後可能不會保留變更。', error);
+      }
+    }
+
+    restoreSettings();
 
     function setScores(next) {
       scores = next;
@@ -204,19 +264,32 @@
     }
 
     live.addEventListener('change', () => {
+      saveSetting('live', live.checked);
       if (live.checked) start();
       else { cancel(); results.replaceChildren(); setScores([]); status.textContent = '已關閉即時模擬；可手動模擬目前局面。'; }
     });
-    depth.addEventListener('change', refresh);
-    backend.addEventListener('change', refresh);
-    maxNodes.addEventListener('change', refresh);
-    gpuMemory.addEventListener('change', refresh);
+    depth.addEventListener('change', () => { saveSetting('depth', depth.value); refresh(); });
+    backend.addEventListener('change', () => { saveSetting('backend', backend.value); refresh(); });
+    maxNodes.addEventListener('change', () => {
+      if (maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber) && maxNodes.valueAsNumber >= 1) saveSetting('maxNodes', maxNodes.valueAsNumber);
+      refresh();
+    });
+    gpuMemory.addEventListener('change', () => {
+      if (Number.isInteger(gpuMemory.valueAsNumber) && gpuMemory.valueAsNumber >= 1 && gpuMemory.valueAsNumber <= 16384) saveSetting('gpuMemory', gpuMemory.valueAsNumber);
+      refresh();
+    });
     gpuMemory.addEventListener('input', () => {
+      if (Number.isInteger(gpuMemory.valueAsNumber) && gpuMemory.valueAsNumber >= 1 && gpuMemory.valueAsNumber <= 16384) {
+        saveSetting('gpuMemory', gpuMemory.valueAsNumber);
+      }
       if (gpuMemory.getAttribute('aria-invalid') === 'true' && validateGpuMemory()) {
         status.textContent = '按「模擬目前局面」開始，或開啟即時模擬。';
       }
     });
     maxNodes.addEventListener('input', () => {
+      if (maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber) && maxNodes.valueAsNumber >= 1) {
+        saveSetting('maxNodes', maxNodes.valueAsNumber);
+      }
       if (maxNodes.getAttribute('aria-invalid') === 'true' && maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber)) {
         maxNodes.setAttribute('aria-invalid', 'false');
         maxNodes.setAttribute('aria-describedby', 'simulation-node-help');

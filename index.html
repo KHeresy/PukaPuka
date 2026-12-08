@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>漂漂大亂鬥｜雙人對戰</title>
+  <title>漂漂大亂鬥｜棋步模擬與局面分析</title>
+  <meta name="description" content="設定或載入棋盤局面，搜尋合法棋步並比較行動評分；也支援同一裝置上的雙人對弈。">
   <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main class="shell">
     <header>
-      <div><div class="eyebrow">PUKA PUKA · LOCAL PLAY</div><h1>漂漂大亂鬥</h1><p class="subtitle">在同一個畫面上，與朋友輪流對戰。</p></div>
+      <div><div class="eyebrow">PUKA PUKA · MOVE SIMULATOR</div><h1>漂漂大亂鬥 <span class="version">v0.1.0</span></h1><p class="subtitle">以棋步模擬與行動評分分析局面；也可在同一裝置上輪流對弈。</p></div>
       <div class="controls">
         <label for="size">棋盤</label>
         <select id="size"><option value="3">4 × 3</option><option value="4">4 × 4</option></select>
@@ -70,6 +71,8 @@
         <input id="simulation-gpu-memory" type="number" min="1" max="16384" step="1" value="256" required disabled aria-describedby="simulation-gpu-memory-help" aria-invalid="false">
         <button id="simulation-run" type="button">模擬目前局面</button>
       </div>
+      <p class="muted">模擬設定會儲存在此瀏覽器中，可透過清除網站資料移除；不保存對局或搜尋結果。</p>
+      <p id="simulation-storage-warning" role="status" hidden></p>
       <details id="simulation-help-panel" class="simulation-help-panel">
         <summary aria-label="棋步模擬設定說明">?</summary>
         <p id="simulation-node-help" class="muted">節點上限須為 1 至 9007199254740991 的整數；設定越高，搜尋可能耗時越久。</p>
@@ -104,8 +107,9 @@
       <p id="position-message" class="muted" role="status" aria-atomic="true"></p>
       </div>
     </details>
-    <details class="guide"><summary>操作方式與規則</summary><div class="guide-content">
-      <div><h3>如何操作</h3><p>本回合可移動棋子的平台會以綠底及雙線邊框標示。選取己方角色或側邊夥伴後，綠底及虛線邊框表示可移動或配置的目標。每回合只能行動一次。</p><p>按「上一步」可撤銷上一回合的行動；同一台裝置由雙方輪流操作，重新開始會清除目前對局。</p></div>
+    <details class="guide"><summary>模擬、操作方式與規則</summary><div class="guide-content">
+      <div><h3>棋步模擬</h3><p>按「模擬目前局面」搜尋候選行動，或開啟「即時模擬」在局面變動時自動更新評分。分數是局面估值，不是勝率；模擬不會改變棋盤。可編輯或載入局面來分析不同局勢。</p></div>
+      <div><h3>棋盤操作</h3><p>本回合可移動棋子的平台會以綠底及雙線邊框標示。選取己方角色或側邊夥伴後，綠底及虛線邊框表示可移動或配置的目標。每回合只能行動一次。</p><p>按「上一步」可撤銷上一回合的行動；也可由雙方在同一裝置上輪流操作，重新開始會清除目前對局。</p></div>
       <div><h3>移動方向</h3><p>浮台邊緣的黃線標示棋子的移動方向，四角斜線表示斜向；棋盤外或被己方棋子擋住的方向也會顯示，實際可行動位置請看選取後的綠底。</p><p>隊長：八方向。鯨魚：斜向。海豚：上下左右。烏龜：向前；移動抵達敵方底線後強化，金烏龜不能斜向後退。</p></div>
       <div><h3>勝負與收編</h3><p>撞落對方隊長獲勝；隊長移至敵方底線後，若對手無法立即撞落隊長，就提前判定獲勝；否則須撐過對手一次行動。其他角色被撞落後成為對方夥伴，金烏龜會變回普通烏龜。</p><p>相同局面第三次出現為和局。</p></div>
       <div><h3>開局設定</h3><p>棋子可拖曳或選取後放到浮台與夥伴區，也可放回上方。兩方共用各兩個鯨魚、海豚及烏龜；隊長只能放在棋盤。雙方各須有一名隊長，左方先手。</p><p>預設 4 × 3 棋盤的烏龜相對放在中央；4 × 4 的棋子則放在雙方底線。</p></div>
