@@ -29,14 +29,37 @@
       function updateSimulationScores(scores) {
         for (const button of document.querySelectorAll('#board .cell, .reserve button')) {
           button.querySelector('.simulation-score')?.remove();
+          button.querySelector('.best-move-star')?.remove();
           if (button.dataset.simulationLabel) button.setAttribute('aria-label', button.dataset.simulationLabel);
         }
         if (editing || game.result) return;
         const indicators = new Map();
+        let bestAction = null;
+        for (const result of scores) {
+          if (!bestAction || result.score > bestAction.score) bestAction = result;
+        }
+        function markBestName(button) {
+          const name = button?.querySelector('.piece-name, .reserve-piece-name');
+          if (!name) return;
+          const star = document.createElement('span');
+          star.className = 'best-move-star';
+          star.setAttribute('aria-hidden', 'true');
+          star.textContent = '★';
+          name.prepend(star);
+        }
+        if (bestAction?.action.kind === 'move') {
+          markBestName(document.getElementById(`cell-${bestAction.action.fromRow}-${bestAction.action.fromCol}`));
+        } else if (bestAction?.action.kind === 'drop') {
+          game.reserves[game.turn].forEach((type, index) => {
+            if (type === bestAction.action.piece) markBestName(document.getElementById(`reserve-${game.turn}-${index}`));
+          });
+        }
         function record(id, score, description) {
           const current = indicators.get(id);
           if (!current || score > current.score) indicators.set(id, { score, description });
         }
+        const bestDestinationIds = new Set();
+        let bestDestinationScore = -Infinity;
         for (const { action, score } of scores) {
           if (!selected) {
             if (action.kind === 'move') record(`cell-${action.fromRow}-${action.fromCol}`, score, '最佳行動分數');
@@ -48,7 +71,15 @@
               ? action.kind === 'move' && action.fromRow === selected.row && action.fromCol === selected.col
               : action.kind === 'drop' && action.piece === game.reserves[game.turn][selected.index];
             if (!matches) continue;
-            record(`cell-${action.row}-${action.col}`, score, '此行動分數');
+            const id = `cell-${action.row}-${action.col}`;
+            record(id, score, '此行動分數');
+            if (score > bestDestinationScore) {
+              bestDestinationIds.clear();
+              bestDestinationIds.add(id);
+              bestDestinationScore = score;
+            } else if (score === bestDestinationScore) {
+              bestDestinationIds.add(id);
+            }
           }
         }
         for (const [id, { score, description }] of indicators) {
@@ -56,7 +87,9 @@
           if (!button) continue;
           const text = `${score > 0 ? '+' : ''}${score}`;
           if (!button.dataset.simulationLabel) button.dataset.simulationLabel = button.getAttribute('aria-label');
-          button.setAttribute('aria-label', `${button.dataset.simulationLabel}，${description} ${text} 分`);
+          const isBestDestination = bestDestinationIds.has(id);
+          const destinationDescription = isBestDestination ? `${description}，最高分目的地` : description;
+          button.setAttribute('aria-label', `${button.dataset.simulationLabel}，${destinationDescription} ${text} 分`);
           const badge = document.createElement('span');
           badge.className = 'simulation-score';
           const colorClass = PukaSimulation.scoreClass(score);
@@ -64,6 +97,13 @@
           badge.setAttribute('aria-hidden', 'true');
           badge.textContent = text;
           button.append(badge);
+          if (isBestDestination) {
+            const star = document.createElement('span');
+            star.className = 'best-move-star best-move-target-star';
+            star.setAttribute('aria-hidden', 'true');
+            star.textContent = '★';
+            button.append(star);
+          }
         }
       }
 
@@ -278,8 +318,7 @@
             path.setAttribute('class', 'direction-line'); path.setAttribute('d', directions.map(direction => direction[1]).join(' ')); marks.append(path);
             const symbol = document.createElement('span'); symbol.className = `symbol ${piece.side}`; symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = symbols[piece.type];
             const label = document.createElement('span'); label.className = 'piece-name'; label.textContent = names[piece.type];
-            const owner = document.createElement('span'); owner.className = 'owner'; owner.textContent = sides[piece.side];
-            button.append(marks, symbol, label, owner);
+            button.append(marks, symbol, label);
           }
           if (editing && piece) makeDraggable(button, setupSource);
           else button.addEventListener('click', () => selectCell(r, c));
@@ -292,7 +331,9 @@
           if (!game.reserves[side].length) { const empty = document.createElement('span'); empty.className = 'empty'; empty.textContent = '暫無夥伴'; reserve.append(empty); }
           game.reserves[side].forEach((type, index) => {
             const button = document.createElement('button'); button.type = 'button'; button.id = `reserve-${side}-${index}`;
-            button.textContent = `${symbols[type]} ${names[type]}`;
+            const symbol = document.createElement('span'); symbol.className = 'reserve-symbol'; symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = symbols[type];
+            const label = document.createElement('span'); label.className = 'reserve-piece-name'; label.textContent = names[type];
+            button.append(symbol, ' ', label);
             button.setAttribute('aria-label', `${sides[side]}夥伴 ${names[type]} ${index + 1}`);
             const source = { kind: 'reserve', side, type, index };
             button.setAttribute('aria-pressed', String(editing ? sameSource(setupPiece, source) : selected?.kind === 'reserve' && selected.index === index && game.turn === side));

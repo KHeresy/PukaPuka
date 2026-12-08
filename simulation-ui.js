@@ -95,14 +95,21 @@
         memoryInfo.hidden = false;
         memoryInfo.textContent = `GPU buffer：${result.status === 'progress' ? '目前' : '停止前'} ${mib(result.gpuBytes)} MiB，峰值 ${mib(result.peakGpuBytes)} MiB，預算 ${mib(result.memoryBudgetBytes)} MiB；裝置單層最多 ${result.layerCapacity} 個節點。搜尋結束後釋放。`;
       }
-      results.replaceChildren(...result.scores.map(({ action, score }) => {
+      results.replaceChildren(...result.scores.map(({ action, score }, index) => {
         const item = document.createElement('li');
         const target = coordinate(action.row, action.col);
         const label = action.kind === 'move'
           ? `${names[action.piece]}：${coordinate(action.fromRow, action.fromCol)} → ${target}`
           : `配置${names[action.piece]} → ${target}`;
+        if (index === 0) {
+          const star = document.createElement('span');
+          star.className = 'best-move-star';
+          star.setAttribute('aria-hidden', 'true');
+          star.textContent = '★';
+          item.append(star);
+        }
         const value = document.createElement('span');
-        value.className = scoreClass(score);
+        value.className = `simulation-result-score ${scoreClass(score)}`;
         value.textContent = `${score > 0 ? '+' : ''}${score}`;
         item.append(`${label}：`, value, ' 分');
         return item;
