@@ -124,9 +124,14 @@
     .reserve button[aria-pressed="true"] { border: 2px solid var(--cp-accent); background: var(--cp-accent-soft); }
     .empty { color: var(--cp-text-muted); font-size: .85rem; }
     .board-panel { background: var(--cp-bg-elevated); }
-    .board-head { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: .25rem; font-size: .85rem; font-weight: 700; margin-bottom: .75rem; }
-    .board-head > :last-child { grid-column: 3; text-align: right; }
-    .board-simulation { display: flex; justify-content: center; align-items: center; gap: .35rem; min-width: 0; text-align: center; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .board-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; font-size: .85rem; font-weight: 700; margin-bottom: .75rem; }
+    .board-simulation-controls { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: .5rem; min-width: 0; }
+    .board-simulation-controls > * { max-width: 100%; }
+    .board-simulation-controls label { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.75rem; padding: .35rem .55rem; }
+    .board-simulation-controls button { padding: .5rem .75rem; white-space: normal; }
+    .board-simulation-controls .simulation-settings-open { display: grid; place-items: center; flex: 0 0 2.75rem; min-width: 2.75rem; min-height: 2.75rem; padding: .55rem; }
+    .simulation-settings-open svg { width: 1.35rem; height: 1.35rem; fill: currentColor; }
+    .board-simulation { display: flex; justify-content: flex-end; align-items: center; gap: .35rem; min-width: 0; margin-inline-start: auto; text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     .board-simulation[hidden], .board-simulation-progress[hidden] { display: none; }
     .board-simulation-progress { appearance: none; flex: 0 0 1rem; width: 1rem; height: 1rem; border: 2px solid var(--cp-border-strong); border-top-color: var(--cp-accent); border-radius: 50%; background: transparent; animation: simulation-spin 1s linear infinite; }
     .board-simulation-progress::-webkit-progress-bar, .board-simulation-progress::-webkit-progress-value { background: transparent; }
@@ -162,11 +167,27 @@
     .drag-target { outline: 3px solid var(--cp-accent); outline-offset: -3px; background: var(--cp-accent-soft); }
     .simulation-panel { margin-top: 1rem; padding: 1rem; border: 1px solid var(--cp-border); border-radius: 1rem; background: var(--cp-surface); }
     .simulation-panel h2 { font-size: 1rem; margin-bottom: .5rem; }
-    .simulation-settings { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .simulation-settings label { font-weight: 700; }
-    .simulation-settings input { accent-color: var(--cp-accent); }
-    .simulation-settings select, .simulation-settings button { padding: .5rem .75rem; }
-    .simulation-settings input[type="number"] { width: 10rem; max-width: 100%; min-height: 2.75rem; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); color: var(--cp-text); }
+    #simulation-settings-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; margin: auto; padding: 1.25rem; border: 1px solid var(--cp-border-strong); border-radius: 1rem; background: var(--cp-surface); color: var(--cp-text); box-shadow: var(--cp-shadow); }
+    #simulation-settings-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgba(0, 0, 0, .55); }
+    #simulation-settings-dialog:modal { overscroll-behavior: contain; }
+    .simulation-settings-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+    .simulation-settings-header h1 { margin: 0; font-size: 1.35rem; }
+    .simulation-settings-header button { min-width: 2.75rem; padding: .35rem; font-size: 1.4rem; line-height: 1; }
+    .simulation-setting-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+    .simulation-setting-field { display: flex; flex: 1 1 10rem; flex-direction: column; gap: .25rem; min-width: 0; }
+    .simulation-setting-field > label, .simulation-gpu-memory-field > label { font-weight: 700; }
+    .simulation-setting-field select, .simulation-setting-field input, .simulation-gpu-memory-field input { min-height: 2.75rem; padding: .5rem .75rem; }
+    .simulation-nodes-input, .simulation-gpu-memory-field { display: flex; align-items: center; gap: .5rem; }
+    #simulation-nodes { width: 100%; min-width: 0; }
+    .simulation-nodes-input > span { font-weight: 700; }
+    .simulation-gpu-row { align-items: center; padding-top: .75rem; margin-top: .75rem; border-top: 1px solid var(--cp-border); }
+    .simulation-gpu-toggle { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem; font-weight: 700; }
+    .simulation-gpu-toggle input { accent-color: var(--cp-accent); }
+    .simulation-gpu-memory-field { flex-wrap: wrap; }
+    .simulation-gpu-memory-field[hidden] { display: none; }
+    #simulation-gpu-memory { width: 7rem; max-width: 100%; }
+    .simulation-settings-error { margin: .75rem 0 0; color: var(--cp-danger); font-weight: 700; }
+    .simulation-settings-error[hidden] { display: none; }
     .simulation-help-panel { margin-top: .5rem; }
     .simulation-help-panel > summary { width: fit-content; min-width: 2.75rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); cursor: pointer; font-weight: 700; }
     .simulation-help-panel > summary:hover { border-color: var(--cp-accent); }

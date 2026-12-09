@@ -109,7 +109,7 @@ async function main() {
     }
     const simulationCheck = `(async () => {
       const byId = id => document.getElementById(id);
-      const backend = byId('simulation-backend'), depth = byId('simulation-depth');
+      const gpu = byId('simulation-gpu'), depth = byId('simulation-depth');
       const change = element => element.dispatchEvent(new Event('change'));
       const wait = async (ending = /模擬完成/) => {
         for (let i = 0; i < 3000; i++) {
@@ -134,7 +134,7 @@ async function main() {
       };
       window.confirm = () => true;
       depth.value = '2'; change(depth);
-      backend.value = 'gpu'; change(backend);
+      gpu.checked = true; change(gpu);
       const checks = [await compare()];
       const first = PukaSearch.actions(PukaGame.createGame(3))[0];
       byId('cell-' + first.fromRow + '-' + first.fromCol).click();
@@ -148,8 +148,9 @@ async function main() {
       byId('simulation-run').click();
       if (gpuMemory.getAttribute('aria-invalid') !== 'true' || document.activeElement !== gpuMemory) throw new Error('Invalid GPU budget was not reported');
       gpuMemory.value = '256'; change(gpuMemory);
+      byId('simulation-settings-close').click();
       depth.value = '7'; change(depth);
-      nodes.value = '10000000'; change(nodes);
+      nodes.value = '10'; change(nodes);
       byId('simulation-run').click();
       const deepStatus = await wait();
       if (!/已完成 7 步/.test(deepStatus)) throw new Error('GPU UI did not complete seven plies');
@@ -159,7 +160,7 @@ async function main() {
       const memoryStop = await wait(/超過.*MiB 記憶體預算/);
       if (!/需新增.*個節點.*峰值需/.test(memoryStop)) throw new Error('Next-layer memory requirements were not shown');
       gpuMemory.value = '256'; change(gpuMemory);
-      nodes.value = '30000'; change(nodes);
+      nodes.value = '0.03'; change(nodes);
       byId('simulation-run').click();
       const nodeStop = await wait(/下一完整層將超過.*個節點預算/);
       if (!/需新增.*搜尋累計需/.test(nodeStop)) throw new Error('Next-layer node requirements were not shown');

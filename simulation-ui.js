@@ -4,10 +4,15 @@
 
   function create(getState, onScoresChange) {
     const live = document.getElementById('simulation-live');
-    const backend = document.getElementById('simulation-backend');
+    const gpu = document.getElementById('simulation-gpu');
     const depth = document.getElementById('simulation-depth');
     const maxNodes = document.getElementById('simulation-nodes');
     const gpuMemory = document.getElementById('simulation-gpu-memory');
+    const gpuMemoryField = document.getElementById('simulation-gpu-memory-field');
+    const settingsDialog = document.getElementById('simulation-settings-dialog');
+    const settingsOpen = document.getElementById('simulation-settings-open');
+    const settingsClose = document.getElementById('simulation-settings-close');
+    const settingsError = document.getElementById('simulation-settings-error');
     const run = document.getElementById('simulation-run');
     const status = document.getElementById('simulation-status');
     const time = document.getElementById('simulation-time');
@@ -18,7 +23,26 @@
     const boardText = document.getElementById('board-simulation-text');
     const storageWarning = document.getElementById('simulation-storage-warning');
     const storageKey = 'pukapuka.simulation-settings.v1';
-    const saved = { live: live.checked, backend: backend.value, depth: depth.value, maxNodes: maxNodes.valueAsNumber, gpuMemory: gpuMemory.valueAsNumber };
+    function nodeLimitValue() {
+      if (!maxNodes.validity.valid) return null;
+      const match = /^(?:(\d+)(?:\.(\d{0,6}))?|\.(\d{1,6}))$/.exec(maxNodes.value);
+      if (!match) return null;
+      const fraction = match[2] ?? match[3] ?? '';
+      const nodes = BigInt(match[1] ?? '0') * 1000000n + BigInt(fraction.padEnd(6, '0') || '0');
+      return nodes >= 1n && nodes <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(nodes) : null;
+    }
+    const nodeLimitMillions = nodes => {
+      const whole = Math.floor(nodes / 1000000);
+      const fraction = String(nodes % 1000000).padStart(6, '0').replace(/0+$/, '');
+      return fraction ? `${whole}.${fraction}` : String(whole);
+    };
+    const selectedBackend = () => gpu.checked ? 'gpu' : 'cpu';
+    function syncGpuSettings() {
+      const enabled = gpu.checked;
+      gpuMemory.disabled = !enabled;
+      gpuMemoryField.hidden = !enabled;
+    }
+    const saved = { live: live.checked, backend: selectedBackend(), depth: depth.value, maxNodes: nodeLimitValue(), gpuMemory: gpuMemory.valueAsNumber };
     let key = null, revision = 0, worker = null, scores = [];
     let startedAt = 0, timer = null;
 
@@ -50,7 +74,7 @@
       }
       const valid = {
         live: value => typeof value === 'boolean',
-        backend: value => typeof value === 'string' && Array.from(backend.options).some(option => option.value === value),
+        backend: value => value === 'cpu' || value === 'gpu',
         depth: value => typeof value === 'string' && Array.from(depth.options).some(option => option.value === value),
         maxNodes: value => Number.isSafeInteger(value) && value >= 1,
         gpuMemory: value => Number.isInteger(value) && value >= 1 && value <= 16384
@@ -61,10 +85,11 @@
         else warnStorage('儲存的部分模擬設定無效；已使用該項的預設值。', name);
       }
       live.checked = saved.live;
-      backend.value = saved.backend;
+      gpu.checked = saved.backend === 'gpu';
       depth.value = saved.depth;
-      maxNodes.value = String(saved.maxNodes);
+      maxNodes.value = nodeLimitMillions(saved.maxNodes);
       gpuMemory.value = String(saved.gpuMemory);
+      syncGpuSettings();
     }
 
     function saveSetting(name, value) {
@@ -78,6 +103,7 @@
     }
 
     restoreSettings();
+    run.hidden = live.checked;
 
     function setScores(next) {
       scores = next;
@@ -99,21 +125,38 @@
     }
 
     function validateNodes() {
-      const valid = maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber) && maxNodes.valueAsNumber >= 1;
+      const valid = nodeLimitValue() !== null;
+      const message = '節點上限必須為 0.000001 至 9007199254.740991 M，最多 6 位小數。';
       maxNodes.setAttribute('aria-invalid', String(!valid));
-      maxNodes.setAttribute('aria-describedby', valid ? 'simulation-node-help' : 'simulation-node-help simulation-status');
-      if (!valid) status.textContent = '節點上限必須為 1 至 9007199254740991 的整數。';
+      maxNodes.setAttribute('aria-describedby', valid ? 'simulation-node-help' : 'simulation-node-help simulation-settings-error');
+      if (!valid) {
+        status.textContent = message;
+        settingsError.textContent = message;
+        settingsError.hidden = false;
+      } else if (settingsError.textContent === message) {
+        settingsError.textContent = '';
+        settingsError.hidden = true;
+        status.textContent = '按「模擬目前局面」開始，或開啟即時模擬。';
+      }
       return valid;
     }
 
     function coordinate(row, col) { return `第 ${row + 1} 列第 ${col + 1} 欄`; }
 
     function validateGpuMemory() {
-      gpuMemory.disabled = backend.value !== 'gpu';
       const valid = gpuMemory.disabled || (gpuMemory.validity.valid && Number.isInteger(gpuMemory.valueAsNumber));
+      const message = 'GPU 記憶體預算必須為 1 至 16384 MiB 的整數。';
       gpuMemory.setAttribute('aria-invalid', String(!valid));
-      gpuMemory.setAttribute('aria-describedby', valid ? 'simulation-gpu-memory-help' : 'simulation-gpu-memory-help simulation-status');
-      if (!valid) status.textContent = 'GPU 記憶體預算必須為 1 至 16384 MiB 的整數。';
+      gpuMemory.setAttribute('aria-describedby', valid ? 'simulation-gpu-memory-help' : 'simulation-gpu-memory-help simulation-settings-error');
+      if (!valid) {
+        status.textContent = message;
+        settingsError.textContent = message;
+        settingsError.hidden = false;
+      } else if (settingsError.textContent === message) {
+        settingsError.textContent = '';
+        settingsError.hidden = true;
+        status.textContent = '按「模擬目前局面」開始，或開啟即時模擬。';
+      }
       return valid;
     }
 
@@ -203,11 +246,19 @@
       const { game, editing } = getState();
       if (editing) { status.textContent = '開局設定期間無法模擬。'; return; }
       if (game.result) { status.textContent = '對局已結束，無法模擬。'; return; }
-      if (!validateNodes()) { maxNodes.focus(); return; }
-      if (!validateGpuMemory()) { gpuMemory.focus(); return; }
+      if (!validateNodes()) {
+        if (!settingsDialog.open) settingsDialog.showModal();
+        maxNodes.focus();
+        return;
+      }
+      if (!validateGpuMemory()) {
+        if (!settingsDialog.open) settingsDialog.showModal();
+        gpuMemory.focus();
+        return;
+      }
       const snapshot = structuredClone({ ...game, undoStack: [] });
-      const requestedDepth = Number(depth.value), requestedNodes = maxNodes.valueAsNumber, id = revision;
-      const requestedBackend = backend.value;
+      const requestedDepth = Number(depth.value), requestedNodes = nodeLimitValue(), id = revision;
+      const requestedBackend = selectedBackend();
       let notice = requestedBackend === 'gpu' ? '正在準備 GPU BFS。' : '';
       startedAt = performance.now();
       time.hidden = false;
@@ -251,7 +302,7 @@
 
     function refresh() {
       const { game, editing } = getState();
-      const nextKey = JSON.stringify([game.rows, game.board, game.reserves, game.turn, game.pending, game.result, game.history, editing, depth.value, maxNodes.value, backend.value, gpuMemory.value]);
+      const nextKey = JSON.stringify([game.rows, game.board, game.reserves, game.turn, game.pending, game.result, game.history, editing, depth.value, maxNodes.value, selectedBackend(), gpuMemory.value]);
       if (nextKey === key) return;
       key = nextKey;
       cancel();
@@ -265,13 +316,21 @@
 
     live.addEventListener('change', () => {
       saveSetting('live', live.checked);
+      run.hidden = live.checked;
       if (live.checked) start();
       else { cancel(); results.replaceChildren(); setScores([]); status.textContent = '已關閉即時模擬；可手動模擬目前局面。'; }
     });
+    settingsOpen.addEventListener('click', () => settingsDialog.showModal());
+    settingsClose.addEventListener('click', () => settingsDialog.close());
     depth.addEventListener('change', () => { saveSetting('depth', depth.value); refresh(); });
-    backend.addEventListener('change', () => { saveSetting('backend', backend.value); refresh(); });
+    gpu.addEventListener('change', () => {
+      syncGpuSettings();
+      saveSetting('backend', selectedBackend());
+      refresh();
+    });
     maxNodes.addEventListener('change', () => {
-      if (maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber) && maxNodes.valueAsNumber >= 1) saveSetting('maxNodes', maxNodes.valueAsNumber);
+      const nodes = nodeLimitValue();
+      if (nodes !== null) saveSetting('maxNodes', nodes);
       refresh();
     });
     gpuMemory.addEventListener('change', () => {
@@ -282,19 +341,12 @@
       if (Number.isInteger(gpuMemory.valueAsNumber) && gpuMemory.valueAsNumber >= 1 && gpuMemory.valueAsNumber <= 16384) {
         saveSetting('gpuMemory', gpuMemory.valueAsNumber);
       }
-      if (gpuMemory.getAttribute('aria-invalid') === 'true' && validateGpuMemory()) {
-        status.textContent = '按「模擬目前局面」開始，或開啟即時模擬。';
-      }
+      if (gpuMemory.getAttribute('aria-invalid') === 'true') validateGpuMemory();
     });
     maxNodes.addEventListener('input', () => {
-      if (maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber) && maxNodes.valueAsNumber >= 1) {
-        saveSetting('maxNodes', maxNodes.valueAsNumber);
-      }
-      if (maxNodes.getAttribute('aria-invalid') === 'true' && maxNodes.validity.valid && Number.isSafeInteger(maxNodes.valueAsNumber)) {
-        maxNodes.setAttribute('aria-invalid', 'false');
-        maxNodes.setAttribute('aria-describedby', 'simulation-node-help');
-        status.textContent = '按「模擬目前局面」開始，或開啟即時模擬。';
-      }
+      const nodes = nodeLimitValue();
+      if (nodes !== null) saveSetting('maxNodes', nodes);
+      if (maxNodes.getAttribute('aria-invalid') === 'true' && nodes !== null) validateNodes();
     });
     run.addEventListener('click', start);
     return { refresh, getScores: () => scores };

@@ -93,23 +93,28 @@ test('simulation settings persist and storage failures remain usable', { skip: !
     await evaluate(`(() => {
       document.getElementById('cell-1-1').click();
       document.getElementById('cell-1-2').click();
-      for (const [id, value] of [['simulation-backend', 'gpu'], ['simulation-depth', '2'], ['simulation-nodes', '1000'], ['simulation-gpu-memory', '128']]) {
+      for (const [id, value] of [['simulation-depth', '2'], ['simulation-nodes', '0.001'], ['simulation-gpu-memory', '128']]) {
         const input = document.getElementById(id);
         input.value = value;
         input.dispatchEvent(new Event('change'));
       }
+      const gpu = document.getElementById('simulation-gpu');
+      gpu.checked = true;
+      gpu.dispatchEvent(new Event('change'));
       document.getElementById('simulation-live').click();
     })()`);
     assert.notEqual(await evaluate("document.getElementById('current-position').value"), defaultPosition);
     await reloadPage();
     assert.deepEqual(await evaluate(`(() => ({
       live: document.getElementById('simulation-live').checked,
-      backend: document.getElementById('simulation-backend').value,
+      backend: document.getElementById('simulation-gpu').checked ? 'gpu' : 'cpu',
       depth: document.getElementById('simulation-depth').value,
       maxNodes: document.getElementById('simulation-nodes').value,
       gpuMemory: document.getElementById('simulation-gpu-memory').value,
-      gpuDisabled: document.getElementById('simulation-gpu-memory').disabled
-    }))()`), { live: true, backend: 'gpu', depth: '2', maxNodes: '1000', gpuMemory: '128', gpuDisabled: false });
+      gpuDisabled: document.getElementById('simulation-gpu-memory').disabled,
+      gpuMemoryHidden: document.getElementById('simulation-gpu-memory-field').hidden
+    }))()`), { live: true, backend: 'gpu', depth: '2', maxNodes: '0.001', gpuMemory: '128', gpuDisabled: false, gpuMemoryHidden: false });
+    assert.equal(await evaluate("document.getElementById('simulation-run').hidden"), true, 'Manual simulation is hidden while live simulation is enabled');
     assert.match(await waitForSimulation(), /已完成 2 步/, 'Restored live mode starts a new search');
     assert.equal(await evaluate("document.getElementById('current-position').value"), defaultPosition, 'Reload does not restore the previous game');
 
@@ -119,12 +124,14 @@ test('simulation settings persist and storage failures remain usable', { skip: !
       document.getElementById('simulation-live').click();
     })()`);
     await reloadPage();
-    assert.equal(await evaluate("document.getElementById('simulation-nodes').value"), '1000', 'Invalid input does not overwrite the last valid value');
+    assert.equal(await evaluate("document.getElementById('simulation-nodes').value"), '0.001', 'Invalid input does not overwrite the last valid value');
     assert.equal(await evaluate("document.getElementById('simulation-live').checked"), false);
+    assert.equal(await evaluate("document.getElementById('simulation-run').hidden"), false, 'Manual simulation returns when live simulation is disabled');
 
     await evaluate(`localStorage.setItem('pukapuka.simulation-settings.v1', JSON.stringify({ live: false, backend: 'invalid', depth: '51', maxNodes: -1, gpuMemory: 128 }))`);
     await reloadPage();
-    assert.deepEqual(await evaluate(`['simulation-backend', 'simulation-depth', 'simulation-nodes', 'simulation-gpu-memory'].map(id => document.getElementById(id).value)`), ['cpu', '3', '30000', '128']);
+    assert.deepEqual(await evaluate(`['simulation-depth', 'simulation-nodes', 'simulation-gpu-memory'].map(id => document.getElementById(id).value)`), ['3', '0.03', '128']);
+    assert.equal(await evaluate("document.getElementById('simulation-gpu').checked"), false);
     assert.match(await evaluate("document.getElementById('simulation-storage-warning').textContent"), /無效/);
     assert.equal(await evaluate("document.getElementById('simulation-storage-warning').hidden"), false);
     await evaluate("localStorage.setItem('pukapuka.simulation-settings.v1', '{')");
