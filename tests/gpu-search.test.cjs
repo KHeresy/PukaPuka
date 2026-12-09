@@ -12,21 +12,39 @@ const { PukaGame: engine, PukaSearch: cpu, PukaPosition: codec, PukaGpuSearch: b
 
 function driver(layerCapacity = 4194240, memoryBudgetBytes = 256 * 1024 * 1024) {
   const active = new Set();
-  let expansions = 0, stagingBytes = 0, peakGpuBytes = 0;
-  const allocatedBytes = () => 52 + stagingBytes + Array.from(active).reduce((sum, value) =>
-    sum + value.words.byteLength + (value.counts?.length || 0) * 4, 0);
-  function layer(words) { const result = { words }; active.add(result); return result; }
+  const records = new WeakMap();
+  let expansions = 0, stagingBytes = 0, peakGpuBytes = 0, historyWords = null, rootBytes = 0, cursorBytes = 0;
+  let readbackBytes = 0, uploadBytes = 0;
+  const allocatedBytes = () => 64 + stagingBytes + (historyWords?.byteLength || 0) + rootBytes + cursorBytes +
+    Array.from(active).reduce((sum, value) => sum + records.get(value).words.byteLength + (records.get(value).counts?.length || 0) * 4, 0);
+  function layer(words) {
+    const result = { count: words.length / 8 };
+    records.set(result, { words }); active.add(result); return result;
+  }
   return {
     layerCapacity, memoryBudgetBytes, active,
     get allocatedBytes() { return allocatedBytes(); },
     get peakGpuBytes() { return peakGpuBytes; },
+    get transfers() { return { readbackBytes, uploadBytes }; },
+    setupBytes(historyBytes, rootActions) {
+      return allocatedBytes() + 32 + historyBytes + rootActions * 8 + Math.max(0, Math.max(12, rootActions * 8) - stagingBytes);
+    },
+    async prepare(words, rootActions) {
+      historyWords = words; rootBytes = rootActions * 8;
+      stagingBytes = Math.max(stagingBytes, 12, rootBytes);
+      peakGpuBytes = allocatedBytes(); readbackBytes = 0; uploadBytes = words.byteLength;
+    },
     requiredBytes(parent, nextNodes) {
-      return context.PukaGpuBfs.estimatePeakBytes(allocatedBytes(), stagingBytes, parent.words.length / 8, nextNodes);
+      return context.PukaGpuBfs.estimatePeakBytes(allocatedBytes(), cursorBytes, parent.count, nextNodes);
     },
     get expansions() { return expansions; },
-    async upload(words) { peakGpuBytes = allocatedBytes(); return layer(words); },
+    async upload(words) {
+      uploadBytes += words.byteLength;
+      const value = layer(words); peakGpuBytes = Math.max(peakGpuBytes, allocatedBytes()); return value;
+    },
     async plan(parent) {
       peakGpuBytes = Math.max(peakGpuBytes, this.requiredBytes(parent));
+      parent = records.get(parent);
       const games = [], actions = [];
       let total = 0, blocked = false;
       for (let i = 0; i < parent.words.length; i += 8) {
@@ -36,12 +54,12 @@ function driver(layerCapacity = 4194240, memoryBudgetBytes = 256 * 1024 * 1024) 
         games.push(game); actions.push(next); total += next.length;
       }
       parent.counts = actions.map(list => list.length);
-      stagingBytes = Math.max(stagingBytes, parent.counts.length * 4);
+      readbackBytes += 12; uploadBytes += Math.ceil(Math.log2(parent.counts.length)) * 16;
       return { total, blocked, games, actions };
     },
     async expand(parent, plan, ply, side) {
       peakGpuBytes = Math.max(peakGpuBytes, this.requiredBytes(parent, plan.total));
-      stagingBytes = Math.max(stagingBytes, plan.total * 32);
+      cursorBytes = Math.max(cursorBytes, plan.total * 4); uploadBytes += 16;
       expansions++;
       const words = new Uint32Array(plan.total * 8);
       let index = 0;
@@ -62,11 +80,29 @@ function driver(layerCapacity = 4194240, memoryBudgetBytes = 256 * 1024 * 1024) 
       }));
       return layer(words);
     },
-    async update() {},
+    async markRepetitions(layers) {
+      const words = records.get(layers.at(-1)).words;
+      const ancestors = layers.slice(0, -1).map(value => records.get(value).words);
+      for (let offset = 0; offset < words.length; offset += 8) {
+        if (!words[offset + 7]) continue;
+        const matches = (other, index) => [0, 1, 2].every(word => other[index + word] === words[offset + word]);
+        let count = 1;
+        for (let index = 0; index < historyWords.length; index += 4) {
+          if (historyWords[index + 3] && matches(historyWords, index)) count += historyWords[index + 3];
+        }
+        let parent = words[offset + 4];
+        for (let level = ancestors.length - 1; level > 0 && count < 3; level--) {
+          if (matches(ancestors[level], parent * 8)) count++;
+          parent = ancestors[level][parent * 8 + 4];
+        }
+        if (count >= 3) { words[offset + 3] = 1 | (3 << 9) | (4 << 11); words[offset + 6] = 0; }
+        words[offset + 7] = 0;
+      }
+    },
     async reduce(layers, side) {
-      let scores = Array.from(layers.at(-1).words, (word, index) => index % 8 === 6 ? word | 0 : null).filter(value => value !== null);
+      let scores = Array.from(records.get(layers.at(-1)).words, (word, index) => index % 8 === 6 ? word | 0 : null).filter(value => value !== null);
       for (let level = layers.length - 2; level > 0; level--) {
-        const parent = layers[level];
+        const parent = records.get(layers[level]);
         let cursor = 0;
         scores = parent.counts.map((count, index) => {
           const children = scores.slice(cursor, cursor + count);
@@ -75,11 +111,85 @@ function driver(layerCapacity = 4194240, memoryBudgetBytes = 256 * 1024 * 1024) 
           return ((parent.words[index * 8 + 2] >>> 12) & 1) === Number(side === 'right') ? Math.max(...children) : Math.min(...children);
         });
       }
-      return Int32Array.from(scores);
+      readbackBytes += scores.length * 8; uploadBytes += 16;
+      return Uint32Array.from(scores.flatMap((score, index) => [records.get(layers[1]).words[index * 8 + 5], score]));
     },
+    async inspect(value) { return records.get(value).words.slice(); },
+    releaseSearch() { historyWords = null; rootBytes = 0; cursorBytes = 0; },
     release(value) { assert.ok(active.delete(value)); }
   };
 }
+
+test('history validation, saturation and exact collision resolution', () => {
+  const game = engine.createGame(3), key = engine.positionKey(game);
+  for (const count of [0, 1, 2, 3, 100]) {
+    const table = bfs.historyTable({ [key]: count }).words;
+    assert.equal(Array.from(table).filter((value, index) => index % 4 === 3).reduce((a, b) => a + b, 0), Math.min(count, 3));
+  }
+  for (const count of [-1, 0.5, NaN, '2', Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => bfs.historyTable({ [key]: count }));
+  for (const history of [null, [], { bad: 1 }, { '[[],[],[],"left",null]': 1 }]) assert.throws(() => bfs.historyTable(history));
+  assert.equal(bfs.historyTable({ [key]: 1 }, 31).words, null);
+  const positions = [];
+  for (const rows of [3, 4]) {
+    const base = engine.createGame(rows);
+    positions.push(base);
+    for (const action of cpu.actions(base)) {
+      const next = structuredClone(base);
+      engine.move(next, action.fromRow, action.fromCol, action.row, action.col);
+      positions.push(next);
+    }
+  }
+  let pair;
+  for (let i = 0; i < positions.length && !pair; i++) for (let j = i + 1; j < positions.length; j++) {
+    if (bfs.historyHash(codec.encodePosition(positions[i])) % 4 === bfs.historyHash(codec.encodePosition(positions[j])) % 4) {
+      pair = [positions[i], positions[j]]; break;
+    }
+  }
+  assert.ok(pair, 'fixture must contain an actual hash collision');
+  const table = bfs.historyTable(Object.fromEntries(pair.map((position, i) => [engine.positionKey(position), i + 1]))).words;
+  for (let i = 0; i < pair.length; i++) {
+    const position = codec.encodePosition(pair[i]);
+    const index = Array.from({ length: table.length / 4 }, (_, slot) => slot * 4)
+      .find(index => [0, 1, 2].every(word => table[index + word] === position[word]));
+    assert.equal(table[index + 3], i + 1);
+  }
+});
+
+test('compact results reject missing, duplicate and unexpected root actions and release on failure/cancellation', async () => {
+  const game = engine.createGame(3);
+  for (const mutate of [words => words.slice(2), words => { words[2] = words[0]; return words; },
+    words => { words[0] = 0xffffffff; return words; }]) {
+    const gpu = driver(), reduce = gpu.reduce.bind(gpu);
+    gpu.reduce = async (...args) => mutate(await reduce(...args));
+    await assert.rejects(finish(game, 1, 30000, gpu), /GPU BFS/);
+    assert.equal(gpu.active.size, 0);
+    assert.equal(gpu.allocatedBytes, 96);
+  }
+  for (const method of ['prepare', 'upload', 'plan', 'expand', 'markRepetitions', 'reduce']) {
+    const gpu = driver(), original = gpu[method].bind(gpu);
+    gpu[method] = async (...args) => {
+      if (method === 'prepare') await original(...args);
+      throw new Error('injected failure');
+    };
+    await assert.rejects(finish(game, 1, 30000, gpu), /injected failure/);
+    assert.equal(gpu.active.size, 0);
+    assert.ok(gpu.allocatedBytes <= 96);
+  }
+  const gpu = driver(), iterator = bfs.search(game, 4, 30000, gpu);
+  await iterator.next(); await iterator.return();
+  assert.equal(gpu.active.size, 0);
+  assert.equal(gpu.allocatedBytes, 96);
+});
+
+test('production readback has no frontier-size term and overflow preserves capacity stop', async () => {
+  for (const depth of [1, 2, 3, 4]) {
+    const game = engine.createGame(3), result = await finish(game, depth);
+    assert.equal(result.readbackBytes, 12 * depth + 8 * cpu.actions(game).length * depth);
+  }
+  const gpu = driver(); gpu.plan = async () => ({ total: 0xffffffff, overflow: true, blocked: false });
+  const stopped = await finish(engine.createGame(3), 1, Number.MAX_SAFE_INTEGER, gpu);
+  assert.equal(stopped.status, 'capacity'); assert.equal(stopped.overflow, true); assert.equal(stopped.depth, 0);
+});
 
 async function finish(game, depth, maxNodes = 30000, gpu = driver()) {
   const before = JSON.stringify(game);
@@ -98,11 +208,14 @@ function expected(game, depth) {
   return result.value;
 }
 
-test('packed repetition keys match the engine for both sizes, reserves and pending charges', () => {
+test('history table preserves exact packed identity for both sizes, reserves and pending charges', () => {
   for (const rows of [3, 4]) {
     const game = engine.createGame(rows);
     for (let turn = 0; turn < 50 && !game.result; turn++) {
-      assert.equal(bfs.positionKey(codec.encodePosition(game)), engine.positionKey(game));
+      const position = codec.encodePosition(game);
+      const table = bfs.historyTable({ [engine.positionKey(game)]: 2 }).words;
+      const offset = (bfs.historyHash(position) % (table.length / 4)) * 4;
+      assert.deepEqual(Array.from(table.slice(offset, offset + 4)), [...position.slice(0, 3), 2]);
       const actions = cpu.actions(game);
       const action = actions[(turn * 17 + 3) % actions.length];
       if (!action) break;
@@ -150,14 +263,18 @@ test('GPU memory budgets include retained layers, scan temporaries and staging g
   assert.equal(gpu.memoryBytes(16384), 16 * 1024 ** 3);
   for (const value of [0, -1, 16385, 1.5, NaN, '256']) assert.throws(() => gpu.memoryBytes(value), /1 至 16384/);
   assert.equal(gpu.estimatePeakBytes(1000, 128, 8), 1112);
-  assert.equal(gpu.estimatePeakBytes(1000, 128, 8, 100), 7288);
+  assert.equal(gpu.estimatePeakBytes(1000, 128, 8, 100), 4472);
   assert.deepEqual(Array.from(gpu.workgroupCounts(65, 1)), [1, 2]);
   assert.deepEqual(Array.from(gpu.workgroupCounts(4194241, 65535)), [65535, 2]);
   const game = engine.createGame(3);
-  const planStop = await finish(game, 2, 1000, driver(1000, 87));
+  const setupStop = await finish(game, 2, 1000, driver(1000, 191));
+  assert.equal(setupStop.status, 'memory');
+  assert.equal(setupStop.phase, 'setup');
+  assert.equal(setupStop.requiredGpuBytes, 192);
+  const planStop = await finish(game, 2, 1000, driver(1000, 199));
   assert.equal(planStop.status, 'memory');
   assert.equal(planStop.phase, 'plan');
-  assert.equal(planStop.requiredGpuBytes, 96);
+  assert.equal(planStop.requiredGpuBytes, 200);
   assert.equal(planStop.depth, 0);
   const expandStop = await finish(game, 2, 1000, driver(1000, 200));
   assert.equal(expandStop.status, 'memory');
@@ -172,7 +289,7 @@ test('GPU memory budgets include retained layers, scan temporaries and staging g
   assert.equal(secondPlan.depth, 1);
 });
 
-test('CPU repetition marking includes real history and ancestors but not sibling paths', () => {
+test('resident repetition orchestration includes history and ancestors but not sibling paths', async () => {
   const game = engine.createGame(3);
   const position = codec.encodePosition(game);
   const root = new Uint32Array(8); root.set(position);
@@ -180,16 +297,26 @@ test('CPU repetition marking includes real history and ancestors but not sibling
   ancestor.set(position); ancestor.set(position, 8);
   const child = new Uint32Array(8); child.set(position);
   child[4] = 0; child[7] = 1;
-  bfs.markRepetitions(child, [{ words: root }, { words: ancestor }], { [engine.positionKey(game)]: 1 });
-  assert.equal((child[3] >>> 9) & 3, 3);
-  assert.equal(child[6], 0);
+  async function mark(words, ancestors, history) {
+    const gpu = driver();
+    await gpu.prepare(bfs.historyTable(history).words, 1);
+    const layers = await Promise.all([...ancestors, words].map(value => gpu.upload(value)));
+    assert.ok(layers.every(value => !('words' in value)));
+    await gpu.markRepetitions(layers);
+    const result = await gpu.inspect(layers.at(-1));
+    layers.forEach(value => gpu.release(value)); gpu.releaseSearch();
+    return result;
+  }
+  const draw = await mark(child, [root, ancestor], { [engine.positionKey(game)]: 1 });
+  assert.equal((draw[3] >>> 9) & 3, 3);
+  assert.equal(draw[6], 0);
   const sibling = new Uint32Array(8); sibling.set(position); sibling[7] = 1;
-  bfs.markRepetitions(sibling, [{ words: root }, { words: ancestor }], {});
-  assert.equal((sibling[3] >>> 9) & 3, 0, 'only one matching ancestor, not both siblings');
+  const unchanged = await mark(sibling, [root, ancestor], {});
+  assert.equal((unchanged[3] >>> 9) & 3, 0, 'only one matching ancestor, not both siblings');
   const safe = new Uint32Array(8); safe.set(position); safe[3] = 1 | (1 << 9) | (3 << 11); safe[6] = 99999; safe[7] = 1;
-  bfs.markRepetitions(safe, [{ words: root }], { [engine.positionKey(game)]: 2 });
-  assert.equal(safe[3], 1 | (3 << 9) | (4 << 11));
-  assert.equal(safe[6], 0);
+  const safeDraw = await mark(safe, [root], { [engine.positionKey(game)]: 2 });
+  assert.equal(safeDraw[3], 1 | (3 << 9) | (4 << 11));
+  assert.equal(safeDraw[6], 0);
 });
 
 test('terminal frontiers complete a 50-ply request without inventing extra nodes', async () => {

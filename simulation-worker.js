@@ -7,7 +7,7 @@ self.onmessage = async ({ data }) => {
       PukaGpuBfs.memoryBytes(data.gpuMemoryMiB);
       try {
         gpu = await PukaGpuBfs.create(data.gpuMemoryMiB);
-        self.postMessage({ status: 'backend', message: `GPU BFS 搜尋中；記憶體預算 ${gpu.memoryBudgetBytes / 1024 / 1024} MiB，裝置單層最多 ${gpu.layerCapacity} 個節點。GPU 批次展開、評分及 minimax 回推，三次重複判斷由 CPU 執行。` });
+        self.postMessage({ status: 'backend', message: `GPU BFS 搜尋中；記憶體預算 ${gpu.memoryBudgetBytes / 1024 / 1024} MiB，裝置單層最多 ${gpu.layerCapacity} 個節點。GPU 批次展開、三次重複判斷、評分及 minimax 回推；CPU 只讀回摘要與根走法分數。` });
       } catch (error) {
         self.postMessage({ status: 'backend', message: `GPU 無法使用（${error.message}），改用 CPU 評分。` });
       }

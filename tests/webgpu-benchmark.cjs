@@ -51,12 +51,12 @@ async function main() {
   const exited = new Promise(resolve => browser.once('exit', resolve));
   let spawnError;
   browser.once('error', error => { spawnError = error; });
-  let socket;
+  let socket, executionError;
   try {
     const portFile = join(profile, 'DevToolsActivePort');
     for (let i = 0; i < 100 && !existsSync(portFile); i++) {
       if (spawnError) throw spawnError;
-      if (browser.exitCode !== null) throw new Error(`Browser exited: ${browser.exitCode}`);
+      if (browser.exitCode !== null && browser.exitCode !== 0) throw new Error(`Browser exited: ${browser.exitCode}`);
       await pause(100);
     }
     if (!existsSync(portFile)) throw new Error('Browser debugging port did not become available.');
@@ -197,16 +197,24 @@ async function main() {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, timeout: 180000 });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     console.log(JSON.stringify(result.result.value, null, 2));
+  } catch (error) {
+    executionError = error;
+    throw error;
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ id: 99999, method: 'Browser.close' }));
       await Promise.race([exited, pause(5000)]);
       socket.close();
+      await pause(1000);
     }
     if (browser.exitCode === null && !spawnError) browser.kill();
     if (!spawnError) await exited;
     await new Promise(resolve => server.close(resolve));
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); }
+    catch (error) {
+      if (!executionError) throw error;
+      console.error('Browser profile cleanup failed:', error);
+    }
   }
 }
 

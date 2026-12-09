@@ -6,10 +6,10 @@
     }
     return memoryMiB * 1024 * 1024;
   }
-  function estimatePeakBytes(allocatedBytes, stagingBytes, parentNodes, nextNodes) {
+  function estimatePeakBytes(allocatedBytes, cursorBytes, parentNodes, nextNodes) {
     return nextNodes === undefined
-      ? allocatedBytes + parentNodes * 8 + Math.ceil(Math.log2(parentNodes)) * 16 + Math.max(0, parentNodes * 4 - stagingBytes)
-      : allocatedBytes + nextNodes * 32 + 16 + Math.max(0, nextNodes * 32 - stagingBytes);
+      ? allocatedBytes + parentNodes * 8 + Math.ceil(Math.log2(parentNodes)) * 16
+      : allocatedBytes + nextNodes * 32 + Math.max(0, nextNodes * 4 - cursorBytes);
   }
   function workgroupCounts(count, limit) {
     const groups = Math.ceil(count / 64);
@@ -24,6 +24,23 @@
     @group(0) @binding(2) var<storage, read_write> counts: array<u32>;
     @group(0) @binding(3) var<storage, read> prefix: array<u32>;
     @group(0) @binding(4) var<uniform> params: Params;
+    @group(0) @binding(5) var<storage, read> history: array<vec4u>;
+    @group(0) @binding(6) var<storage, read_write> cursors: array<u32>;
+    @group(0) @binding(7) var<storage, read_write> summary: array<atomic<u32>>;
+
+    fn historyCount(position: vec4u) -> u32 {
+      var hash = 2166136261u;
+      for (var i = 0u; i < 3u; i++) { hash = (hash ^ position[i]) * 16777619u; }
+      let capacity = arrayLength(&history);
+      var slot = hash % capacity;
+      for (var probe = 0u; probe < capacity; probe++) {
+        let entry = history[slot];
+        if (entry.w == 0u) { return 0u; }
+        if (all(entry.xyz == position.xyz)) { return entry.w; }
+        slot = (slot + 1u) % capacity;
+      }
+      return 0u;
+    }
 
     fn piece(position: vec4u, cell: u32) -> u32 {
       return (position[cell / 8u] >> ((cell % 8u) * 4u)) & 15u;
@@ -142,7 +159,11 @@
     @compute @workgroup_size(64)
     fn countMoves(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
       let index = id.x + id.y * groups.x * 64u;
-      if (index < arrayLength(&input)) { counts[index] = enumerate(index, false); }
+      if (index < arrayLength(&input)) {
+        let count = enumerate(index, false);
+        counts[index] = count;
+        if (count == 0u && ((input[index].position.w >> 9u) & 3u) == 0u) { atomicOr(&summary[1], 1u); }
+      }
     }
     @compute @workgroup_size(64)
     fn scan(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
@@ -152,10 +173,51 @@
       if (index >= params.stride) { value += min(prefix[index - params.stride], 0xffffffffu - value); }
       counts[index] = value;
     }
+    @compute @workgroup_size(1)
+    fn summarize() {
+      let total = prefix[arrayLength(&prefix) - 1u];
+      atomicStore(&summary[0], total);
+      atomicStore(&summary[2], select(0u, 1u, total == 0xffffffffu));
+    }
     @compute @workgroup_size(64)
     fn expand(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
       let index = id.x + id.y * groups.x * 64u;
       if (index < arrayLength(&input)) { let unused = enumerate(index, true); }
+    }
+    @compute @workgroup_size(64)
+    fn beginRepetitions(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+      let index = id.x + id.y * groups.x * 64u;
+      if (index >= arrayLength(&output)) { return; }
+      cursors[index] = output[index].parent;
+      if (output[index].repetition != 0u) {
+        output[index].repetition = min(3u, historyCount(output[index].position) + 1u);
+      }
+    }
+    @compute @workgroup_size(64)
+    fn ancestorRepetitions(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+      let index = id.x + id.y * groups.x * 64u;
+      if (index >= arrayLength(&output)) { return; }
+      if (output[index].repetition == 0u || output[index].repetition >= 3u) { return; }
+      let ancestor = input[cursors[index]];
+      if (all(ancestor.position.xyz == output[index].position.xyz)) { output[index].repetition++; }
+      cursors[index] = ancestor.parent;
+    }
+    @compute @workgroup_size(64)
+    fn finishRepetitions(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+      let index = id.x + id.y * groups.x * 64u;
+      if (index >= arrayLength(&output)) { return; }
+      if (output[index].repetition >= 3u) {
+        output[index].position = result(output[index].position, 3u, 4u);
+        output[index].score = 0i;
+      }
+      output[index].repetition = 0u;
+    }
+    @compute @workgroup_size(64)
+    fn packRoots(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+      let index = id.x + id.y * groups.x * 64u;
+      if (index >= arrayLength(&input)) { return; }
+      counts[index * 2u] = input[index].action;
+      counts[index * 2u + 1u] = bitcast<u32>(input[index].score);
     }
     @compute @workgroup_size(64)
     fn reduce(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
@@ -195,7 +257,8 @@
       Math.floor(device.limits.maxBufferSize / 32), device.limits.maxComputeWorkgroupsPerDimension ** 2 * 64, 0xfffffffe);
     function check() { if (failure) throw new Error(failure); }
     function buffer(size, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC) {
-      if (size > device.limits.maxBufferSize || allocatedBytes + size > memoryBudgetBytes) {
+      if (size > device.limits.maxBufferSize || ((usage & GPUBufferUsage.STORAGE) && size > device.limits.maxStorageBufferBindingSize) ||
+          allocatedBytes + size > memoryBudgetBytes) {
         throw new RangeError('GPU buffer 超過裝置限制或記憶體預算。');
       }
       const value = device.createBuffer({ size, usage });
@@ -207,22 +270,39 @@
     function destroyBuffer(value) {
       if (buffers.delete(value)) { allocatedBytes -= value.size; value.destroy(); }
     }
-    let staging = null, stagingSize = 0;
-    async function read(value, size) {
-      await scoped(device, () => {
-        check();
-        if (size > stagingSize) {
-          if (staging) destroyBuffer(staging);
-          staging = buffer(size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
-          stagingSize = size;
-        }
-        const encoder = device.createCommandEncoder();
-        encoder.copyBufferToBuffer(value, 0, staging, 0, size);
-        device.queue.submit([encoder.finish()]);
-      });
-      await staging.mapAsync(GPUMapMode.READ);
-      try { check(); return new Uint32Array(staging.getMappedRange(0, size).slice(0)); }
-      finally { staging.unmap(); }
+    let staging = null, stagingSize = 0, cursor = null, historyBuffer = null, rootResults = null;
+    let readbackBytes = 0, uploadBytes = 0;
+    function write(value, words) {
+      check();
+      device.queue.writeBuffer(value, 0, words);
+      uploadBytes += words.byteLength;
+    }
+    function ensureStaging(size) {
+      if (size > stagingSize) {
+        if (staging) destroyBuffer(staging);
+        staging = null; stagingSize = 0;
+        staging = buffer(size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+        stagingSize = size;
+      }
+    }
+    async function read(value, size, diagnostic = false) {
+      let target;
+      try {
+        await scoped(device, () => {
+          check();
+          if (diagnostic) target = buffer(size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+          else { ensureStaging(size); target = staging; }
+          const encoder = device.createCommandEncoder();
+          encoder.copyBufferToBuffer(value, 0, target, 0, size);
+          device.queue.submit([encoder.finish()]);
+        });
+        await target.mapAsync(GPUMapMode.READ, 0, size);
+        try {
+          check();
+          if (!diagnostic) readbackBytes += size;
+          return new Uint32Array(target.getMappedRange(0, size).slice(0));
+        } finally { target.unmap(); }
+      } finally { if (diagnostic && target) destroyBuffer(target); }
     }
     try {
       const module = device.createShaderModule({ code: shader });
@@ -230,12 +310,14 @@
       const errors = compilation.messages.filter(message => message.type === 'error');
       if (errors.length) throw new Error(errors.map(message => `WGSL 第 ${message.lineNum} 行：${message.message}`).join('\n'));
       const pipelines = {};
-      for (const entryPoint of ['countMoves', 'scan', 'expand', 'reduce']) {
+      for (const entryPoint of ['countMoves', 'scan', 'summarize', 'expand', 'beginRepetitions',
+        'ancestorRepetitions', 'finishRepetitions', 'reduce', 'packRoots']) {
         pipelines[entryPoint] = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
       }
       const dummy = await scoped(device, () => buffer(32));
       const dummyPrefix = await scoped(device, () => buffer(4));
       const dummyParams = await scoped(device, () => buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+      const summaryBuffer = await scoped(device, () => buffer(12));
       function dispatch(encoder, entry, length, resources) {
         const pipeline = pipelines[entry];
         const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries:
@@ -259,79 +341,110 @@
         layerCapacity, memoryBudgetBytes,
         get allocatedBytes() { return allocatedBytes; },
         get peakGpuBytes() { return peakGpuBytes; },
+        get transfers() { return { readbackBytes, uploadBytes }; },
+        setupBytes(historyBytes, rootActions) {
+          return allocatedBytes + 32 + historyBytes + rootActions * 8 + Math.max(0, Math.max(12, rootActions * 8) - stagingSize);
+        },
+        async prepare(historyWords, rootActions) {
+          if (historyBuffer || rootResults || cursor) throw new Error('GPU 搜尋資源尚未釋放。');
+          peakGpuBytes = allocatedBytes;
+          readbackBytes = 0; uploadBytes = 0;
+          await scoped(device, () => {
+            historyBuffer = buffer(historyWords.byteLength);
+            rootResults = buffer(rootActions * 8);
+            ensureStaging(Math.max(12, rootActions * 8));
+            write(historyBuffer, historyWords);
+          });
+        },
         requiredBytes(layer, nextNodes) {
-          return estimatePeakBytes(allocatedBytes, stagingSize, layer.words.length / 8, nextNodes);
+          return estimatePeakBytes(allocatedBytes, cursor?.size || 0, layer.count, nextNodes);
         },
         async upload(words) {
-          peakGpuBytes = allocatedBytes;
-          const value = await scoped(device, () => buffer(words.byteLength));
-          await scoped(device, () => device.queue.writeBuffer(value, 0, words));
-          return { words, buffer: value, prefix: null };
+          let value;
+          try {
+            await scoped(device, () => { value = buffer(words.byteLength); write(value, words); });
+            return { count: words.length / 8, buffer: value, prefix: null };
+          } catch (error) { if (value) destroyBuffer(value); throw error; }
         },
         async plan(layer) {
-          const count = layer.words.length / 8;
-          const first = await scoped(device, () => buffer(count * 4));
-          const second = await scoped(device, () => buffer(count * 4));
+          const count = layer.count;
+          let first, second;
           const params = [];
-          let current = first, next = second;
           try {
+            await scoped(device, () => { first = buffer(count * 4); second = buffer(count * 4); });
+            let current = first, next = second;
             await submit(encoder => {
+              encoder.clearBuffer(summaryBuffer);
               dispatch(encoder, 'countMoves', count, [[0, layer.buffer], [1, dummy], [2, first], [3, dummyPrefix],
-                [4, dummyParams]]);
+                [4, dummyParams], [7, summaryBuffer]]);
               // Separate dispatches provide the global synchronization required by the inclusive scan.
               for (let stride = 1; stride < count; stride *= 2) {
                 const uniform = buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
                 params.push(uniform);
-                device.queue.writeBuffer(uniform, 0, new Uint32Array([stride, 0, 0, 0]));
+                write(uniform, new Uint32Array([stride, 0, 0, 0]));
                 dispatch(encoder, 'scan', count, [[2, next], [3, current], [4, uniform]]);
                 [current, next] = [next, current];
               }
+              dispatch(encoder, 'summarize', 1, [[3, current], [7, summaryBuffer]]);
             });
-            const prefix = await read(current, count * 4);
-            let previous = 0, blocked = false;
-            for (let i = 0; i < count; i++) {
-              if (prefix[i] === previous && ((layer.words[i * 8 + 3] >>> 9) & 3) === 0) blocked = true;
-              previous = prefix[i];
-            }
-            const total = prefix.at(-1);
-            const overflow = total === 0xffffffff;
+            const summary = await read(summaryBuffer, 12);
+            const total = summary[0], overflow = summary[2] !== 0;
             layer.prefix = current;
             destroyBuffer(next);
-            return { total, blocked: blocked && !overflow, overflow, prefix };
+            return { total, blocked: summary[1] !== 0 && !overflow, overflow };
           } catch (error) {
-            destroyBuffer(first); destroyBuffer(second);
+            if (first) destroyBuffer(first);
+            if (second) destroyBuffer(second);
             throw error;
           } finally { for (const uniform of params) destroyBuffer(uniform); }
         },
         async expand(layer, plan, ply, side) {
-          const value = await scoped(device, () => buffer(plan.total * 32));
-          const params = await scoped(device, () => buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+          let value;
           try {
-            await scoped(device, () => device.queue.writeBuffer(params, 0, new Uint32Array([0, ply, side === 'left' ? 0 : 1, 0])));
-            await submit(encoder => dispatch(encoder, 'expand', layer.words.length / 8,
-              [[0, layer.buffer], [1, value], [3, layer.prefix], [4, params]]));
-            return { words: await read(value, plan.total * 32), buffer: value, prefix: null };
-          } catch (error) { destroyBuffer(value); throw error; }
-          finally { destroyBuffer(params); }
+            await scoped(device, () => {
+              value = buffer(plan.total * 32);
+              if (!cursor || cursor.size < plan.total * 4) {
+                if (cursor) destroyBuffer(cursor);
+                cursor = null;
+                cursor = buffer(plan.total * 4);
+              }
+              write(dummyParams, new Uint32Array([0, ply, side === 'left' ? 0 : 1, 0]));
+            });
+            await submit(encoder => dispatch(encoder, 'expand', layer.count,
+              [[0, layer.buffer], [1, value], [3, layer.prefix], [4, dummyParams]]));
+            return { count: plan.total, buffer: value, prefix: null };
+          } catch (error) { if (value) destroyBuffer(value); throw error; }
         },
-        async update(layer) {
-          await scoped(device, () => { check(); device.queue.writeBuffer(layer.buffer, 0, layer.words); });
+        async markRepetitions(layers) {
+          const child = layers.at(-1);
+          await submit(encoder => {
+            dispatch(encoder, 'beginRepetitions', child.count, [[1, child.buffer], [5, historyBuffer], [6, cursor]]);
+            // Each pass binds only one ancestor layer, regardless of search depth.
+            for (let level = layers.length - 2; level > 0; level--) {
+              dispatch(encoder, 'ancestorRepetitions', child.count, [[0, layers[level].buffer], [1, child.buffer], [6, cursor]]);
+            }
+            dispatch(encoder, 'finishRepetitions', child.count, [[1, child.buffer]]);
+          });
         },
         async reduce(layers, side) {
-          const params = await scoped(device, () => buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
-          try {
-            await scoped(device, () => device.queue.writeBuffer(params, 0, new Uint32Array([0, 0, side === 'left' ? 0 : 1, 0])));
-            await submit(encoder => {
-              for (let i = layers.length - 2; i > 0; i--) {
-                dispatch(encoder, 'reduce', layers[i].words.length / 8,
-                  [[0, layers[i + 1].buffer], [1, layers[i].buffer], [3, layers[i].prefix], [4, params]]);
-              }
-            });
-            const words = await read(layers[1].buffer, layers[1].words.byteLength);
-            const values = new Int32Array(words.length / 8);
-            for (let i = 0; i < values.length; i++) values[i] = words[i * 8 + 6];
-            return values;
-          } finally { destroyBuffer(params); }
+          if (layers[1].count * 8 !== rootResults.size) throw new Error('GPU BFS 根走法數量不一致。');
+          await scoped(device, () => write(dummyParams, new Uint32Array([0, 0, side === 'left' ? 0 : 1, 0])));
+          await submit(encoder => {
+            for (let i = layers.length - 2; i > 0; i--) {
+              dispatch(encoder, 'reduce', layers[i].count,
+                [[0, layers[i + 1].buffer], [1, layers[i].buffer], [3, layers[i].prefix], [4, dummyParams]]);
+            }
+            dispatch(encoder, 'packRoots', layers[1].count, [[0, layers[1].buffer], [2, rootResults]]);
+          });
+          return read(rootResults, rootResults.size);
+        },
+        async inspect(layer, prefix = false) {
+          const value = prefix ? layer.prefix : layer.buffer;
+          return read(value, value.size, true);
+        },
+        releaseSearch() {
+          for (const value of [historyBuffer, rootResults, cursor]) if (value) destroyBuffer(value);
+          historyBuffer = null; rootResults = null; cursor = null;
         },
         release(layer) {
           destroyBuffer(layer.buffer);

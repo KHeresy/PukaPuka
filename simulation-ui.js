@@ -86,7 +86,7 @@
         limit: result.nextLayerNodes === undefined ? `已達 ${requestedNodes} 個節點上限，僅顯示完整深度的結果。`
           : `${requirement}下一完整層將超過 ${requestedNodes} 個節點預算，僅顯示完整深度的結果。`,
         capacity: `${requirement}下一完整層將超過裝置單層 ${result.layerCapacity} 個節點的 buffer／dispatch 限制，僅顯示完整深度的結果。`,
-        memory: `${result.phase === 'plan' ? `第 ${result.nextDepth} 層統計走法需 GPU buffer 峰值 ${mib(result.requiredGpuBytes)} MiB。` : requirement}超過 ${mib(result.memoryBudgetBytes)} MiB 記憶體預算，僅顯示完整深度的結果。`,
+        memory: `${result.phase === 'setup' ? `準備歷史與根走法需 GPU buffer 峰值 ${mib(result.requiredGpuBytes)} MiB。` : result.phase === 'plan' ? `第 ${result.nextDepth} 層統計走法需 GPU buffer 峰值 ${mib(result.requiredGpuBytes)} MiB。` : requirement}超過 ${mib(result.memoryBudgetBytes)} MiB 記憶體預算，僅顯示完整深度的結果。`,
         'no-moves': '搜尋中遇到無合法行動的局面；此情況的規則尚未定義，僅顯示先前完整深度的結果。',
         finished: '對局已結束，無法模擬。'
       }[result.status];

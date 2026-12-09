@@ -2,17 +2,67 @@ importScripts('../game-engine.js', '../position-codec.js', '../simulation-search
 
 self.onmessage = async () => {
   let gpu;
+  const nativeGpu = navigator.gpu;
+  let diagnostic = false, copiedBytes = 0, mappedBytes = 0, writes = [];
+  Object.defineProperty(navigator, 'gpu', { configurable: true, value: {
+    async requestAdapter() {
+      const adapter = await nativeGpu.requestAdapter();
+      if (!adapter) return null;
+      return { limits: adapter.limits, async requestDevice(options) {
+        const device = await adapter.requestDevice(options);
+        const queue = new Proxy(device.queue, { get(target, property) {
+          if (property === 'writeBuffer') return (buffer, offset, data, ...rest) => {
+            writes.push({ bytes: data.byteLength, usage: buffer.usage });
+            return target.writeBuffer(buffer, offset, data, ...rest);
+          };
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        } });
+        return new Proxy(device, { get(target, property) {
+          if (property === 'queue') return queue;
+          if (property === 'createBuffer') return options => {
+            const buffer = target.createBuffer(options), map = buffer.mapAsync.bind(buffer);
+            Object.defineProperty(buffer, 'mapAsync', { value(mode, offset = 0, size = buffer.size - offset) {
+              if (!diagnostic) mappedBytes += size;
+              return map(mode, offset, size);
+            } });
+            return buffer;
+          };
+          if (property === 'createCommandEncoder') return () => {
+            const encoder = target.createCommandEncoder();
+            return new Proxy(encoder, { get(target, property) {
+              if (property === 'copyBufferToBuffer') return (source, from, destination, to, size) => {
+                if (!diagnostic && (destination.usage & GPUBufferUsage.MAP_READ)) copiedBytes += size;
+                return target.copyBufferToBuffer(source, from, destination, to, size);
+              };
+              const value = Reflect.get(target, property, target);
+              return typeof value === 'function' ? value.bind(target) : value;
+            } });
+          };
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        } });
+      } };
+    }
+  } });
   try {
     const setupStart = performance.now();
     gpu = await PukaGpuBfs.create();
     const setupMs = performance.now() - setupStart;
+    const inspect = gpu.inspect.bind(gpu);
+    gpu.inspect = async (...args) => {
+      diagnostic = true;
+      try { return await inspect(...args); }
+      finally { diagnostic = false; }
+    };
     let checkedChildren = 0, checkedLayers = 0;
     const expand = gpu.expand.bind(gpu);
     gpu.expand = async (parent, plan, ply, side) => {
       const child = await expand(parent, plan, ply, side);
+      const parentWords = await gpu.inspect(parent), childWords = await gpu.inspect(child);
       const expected = new Map();
-      for (let index = 0; index < parent.words.length / 8; index++) {
-        const game = PukaPosition.decodePosition(parent.words.slice(index * 8, index * 8 + 4)).game;
+      for (let index = 0; index < parent.count; index++) {
+        const game = PukaPosition.decodePosition(parentWords.slice(index * 8, index * 8 + 4)).game;
         for (const action of PukaSearch.actions(game)) {
           const valid = action.kind === 'move'
             ? PukaGame.move(game, action.fromRow, action.fromCol, action.row, action.col)
@@ -24,11 +74,11 @@ self.onmessage = async () => {
           PukaGame.undo(game);
         }
       }
-      for (let offset = 0; offset < child.words.length; offset += 8) {
-        const key = `${child.words[offset + 4]}:${child.words[offset + 5]}`;
+      for (let offset = 0; offset < childWords.length; offset += 8) {
+        const key = `${childWords[offset + 4]}:${childWords[offset + 5]}`;
         const reference = expected.get(key);
-        const actual = Array.from(child.words.slice(offset, offset + 4));
-        if (!reference || JSON.stringify(actual) !== JSON.stringify(reference.position) || (child.words[offset + 6] | 0) !== reference.score) {
+        const actual = Array.from(childWords.slice(offset, offset + 4));
+        if (!reference || JSON.stringify(actual) !== JSON.stringify(reference.position) || (childWords[offset + 6] | 0) !== reference.score) {
           throw new Error(`GPU child mismatch at ply ${ply}, ${key}: ${JSON.stringify({ actual, reference })}`);
         }
         expected.delete(key);
@@ -45,10 +95,20 @@ self.onmessage = async () => {
       return step.value;
     }
     async function run(game, depth, limit = 30000, verify = true) {
+      copiedBytes = 0; mappedBytes = 0; writes = [];
       const before = JSON.stringify(game);
       const iterator = PukaGpuSearch.search(game, depth, limit, gpu);
-      let step; do { step = await iterator.next(); } while (!step.done);
+      let completedDepths = 0;
+      let step; do { step = await iterator.next(); if (!step.done) completedDepths++; } while (!step.done);
       const result = step.value;
+      if (result.depth && (copiedBytes !== result.readbackBytes || mappedBytes !== copiedBytes ||
+          writes.reduce((sum, write) => sum + write.bytes, 0) !== result.uploadBytes ||
+          writes.filter(write => !(write.usage & GPUBufferUsage.UNIFORM)).length !== 2)) {
+        throw new Error('Actual GPU transfers differ from compact-readback/root-history-only uploads');
+      }
+      if (result.depth && result.readbackBytes > 12 * (completedDepths + 1) + 8 * PukaSearch.actions(game).length * completedDepths) {
+        throw new Error('GPU readback scales with frontier size');
+      }
       if (before !== JSON.stringify(game)) throw new Error('GPU mutated the input game');
       if (verify && result.depth) {
         const reference = cpuResult(game, result.depth);
@@ -129,6 +189,82 @@ self.onmessage = async () => {
     const forcedResult = await run(forced, 50, PukaSearch.actions(forced).length);
     if (forcedResult.status !== 'complete' || forcedResult.depth !== 50) throw new Error('Terminal frontier did not complete 50 plies');
     checks.push({ name: 'terminal-frontier-50', ...forcedResult });
+    const openingPosition = PukaPosition.encodePosition(PukaGame.createGame(3));
+    const opposite = PukaGame.createGame(3); opposite.turn = 'right'; opposite.history = {};
+    const oppositePosition = PukaPosition.encodePosition(opposite);
+    if (PukaGpuSearch.historyHash(openingPosition) % 4 !== PukaGpuSearch.historyHash(oppositePosition) % 4) {
+      throw new Error('History collision fixture does not collide');
+    }
+    function node(position, parent = 0, repetition = 1, result = position[3]) {
+      const words = new Uint32Array(8); words.set(position);
+      words[3] = result; words[4] = parent; words[6] = 123; words[7] = repetition;
+      return words;
+    }
+    async function rawRepetition(history, ancestorWords, children, draws) {
+      const layers = [];
+      try {
+        await gpu.prepare(PukaGpuSearch.historyTable(history).words, 1);
+        const root = await gpu.upload(node(openingPosition)); layers.push(root);
+        const plan = await gpu.plan(root);
+        const scratch = await expand(root, plan, 1, 'left'); gpu.release(scratch);
+        if (ancestorWords) layers.push(await gpu.upload(ancestorWords));
+        const child = await gpu.upload(Uint32Array.from(children.flatMap(words => Array.from(words)))); layers.push(child);
+        await gpu.markRepetitions(layers);
+        const actual = await gpu.inspect(child);
+        for (let index = 0; index < children.length; index++) {
+          const offset = index * 8;
+          const expectedResult = draws[index] ? 1 | (3 << 9) | (4 << 11) : children[index][3];
+          if (actual[offset + 3] !== expectedResult || actual[offset + 6] !== (draws[index] ? 0 : 123) ||
+              actual[offset + 4] !== children[index][4] || actual[offset + 7] !== 0) {
+            throw new Error('GPU exact history/path/terminal repetition mismatch');
+          }
+        }
+      } finally { layers.forEach(layer => gpu.release(layer)); gpu.releaseSearch(); }
+    }
+    const openingKey = PukaGame.positionKey(PukaGame.createGame(3));
+    for (const count of [0, 1, 2, 3]) {
+      await rawRepetition({ [openingKey]: count }, null,
+        [node(openingPosition), node(openingPosition, 0, 1, 1 | (1 << 9) | (3 << 11)),
+          node(openingPosition, 0, 0, 1 | (1 << 9) | (1 << 11))], [count >= 2, count >= 2, false]);
+    }
+    await rawRepetition({ [openingKey]: 2, [PukaGame.positionKey(opposite)]: 1 }, null,
+      [node(openingPosition), node(oppositePosition)], [true, false]);
+    const ancestors = Uint32Array.from([...node(openingPosition), ...node(oppositePosition)]);
+    await rawRepetition({}, ancestors, [node(openingPosition, 0), node(openingPosition, 1)], [false, false]);
+    await rawRepetition({ [openingKey]: 1 }, ancestors, [node(openingPosition, 0), node(openingPosition, 1)], [true, false]);
+    checks.push({ name: 'exact-history-collision-counts-and-paths', status: 'complete' });
+    const scanAdapter = await nativeGpu.requestAdapter(), scanDevice = await scanAdapter.requestDevice();
+    const scanBuffers = [];
+    try {
+      const module = scanDevice.createShaderModule({ code: PukaGpuBfs.shader });
+      const scan = await scanDevice.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'scan' } });
+      const summarize = await scanDevice.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'summarize' } });
+      function make(words, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC) {
+        const buffer = scanDevice.createBuffer({ size: words.byteLength, usage }); scanBuffers.push(buffer);
+        if (!(usage & GPUBufferUsage.MAP_READ)) scanDevice.queue.writeBuffer(buffer, 0, words);
+        return buffer;
+      }
+      const prefix = make(new Uint32Array([0xfffffffe, 5])), output = make(new Uint32Array(2));
+      const uniform = make(new Uint32Array([1, 0, 0, 0]), GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const summary = make(new Uint32Array([0, 1, 0]));
+      const staging = make(new Uint32Array(3), GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+      await PukaGpuEvaluator.scoped(scanDevice, () => {
+        const encoder = scanDevice.createCommandEncoder();
+        for (const [pipeline, entries] of [[scan, [[2, output], [3, prefix], [4, uniform]]],
+          [summarize, [[3, output], [7, summary]]]]) {
+          const pass = encoder.beginComputePass(); pass.setPipeline(pipeline);
+          pass.setBindGroup(0, scanDevice.createBindGroup({ layout: pipeline.getBindGroupLayout(0),
+            entries: entries.map(([binding, buffer]) => ({ binding, resource: { buffer } })) }));
+          pass.dispatchWorkgroups(1); pass.end();
+        }
+        encoder.copyBufferToBuffer(summary, 0, staging, 0, 12); scanDevice.queue.submit([encoder.finish()]);
+      });
+      await staging.mapAsync(GPUMapMode.READ);
+      try {
+        const actual = new Uint32Array(staging.getMappedRange());
+        if (actual[0] !== 0xffffffff || actual[1] !== 1 || actual[2] !== 1) throw new Error('GPU saturating scan/summary failed');
+      } finally { staging.unmap(); }
+    } finally { scanBuffers.forEach(buffer => buffer.destroy()); scanDevice.destroy(); }
     gpu.expand = expand;
     const timings = [];
     for (const rows of [3, 4]) for (const depth of [3, 4, 5]) {
@@ -160,16 +296,22 @@ self.onmessage = async () => {
         layerCapacity: result.layerCapacity });
     }
     if (!deepTimings.some(result => result.gpuNodes > 262144)) throw new Error('Deep tests did not cross the old node cap');
+    const depthTenStart = performance.now();
+    const depthTen = await run(PukaGame.createGame(3), 10, 10000000, false);
+    const depthTenMs = performance.now() - depthTenStart;
+    if (depthTen.depth && JSON.stringify(depthTen.scores) !== JSON.stringify(cpuResult(PukaGame.createGame(3), depthTen.depth).scores)) {
+      throw new Error('Depth-10 request differs at its completed depth');
+    }
     gpu.destroy();
     gpu = await PukaGpuBfs.create(1);
     const memoryStopped = await run(PukaGame.createGame(4), 7, 10000000, false);
     if (memoryStopped.status !== 'memory' || memoryStopped.requiredGpuBytes <= memoryStopped.memoryBudgetBytes ||
         memoryStopped.peakGpuBytes > memoryStopped.memoryBudgetBytes) throw new Error('Real GPU buffer budget was not enforced');
     gpu.destroy();
-    const nativeGpu = navigator.gpu;
+    const instrumentedGpu = navigator.gpu;
     Object.defineProperty(navigator, 'gpu', { configurable: true, value: {
       async requestAdapter() {
-        const adapter = await nativeGpu.requestAdapter();
+        const adapter = await instrumentedGpu.requestAdapter();
         return { limits: adapter.limits, async requestDevice(options) {
           const device = await adapter.requestDevice(options);
           return new Proxy(device, { get(target, property) {
@@ -186,21 +328,28 @@ self.onmessage = async () => {
     const repeated = new Uint32Array(129 * 8);
     const opening = PukaGame.createGame(3);
     for (let i = 0; i < 129; i++) repeated.set(PukaPosition.encodePosition(opening), i * 8);
+    await gpu.prepare(PukaGpuSearch.historyTable({}).words, 129);
     const parent = await gpu.upload(repeated);
     const plan = await gpu.plan(parent);
-    if (plan.total !== 516 || plan.prefix.some((value, i) => value !== (i + 1) * 4)) throw new Error('2D count/scan indexing failed');
+    const prefix = await gpu.inspect(parent, true);
+    if (plan.total !== 516 || prefix.some((value, i) => value !== (i + 1) * 4)) throw new Error('2D count/scan indexing failed');
     const child = await gpu.expand(parent, plan, 1, 'left');
+    const childWords = await gpu.inspect(child);
     for (let i = 0; i < 516; i++) {
-      if (child.words[i * 8 + 4] !== Math.floor(i / 4)) throw new Error('2D expansion indexing failed');
+      if (childWords[i * 8 + 4] !== Math.floor(i / 4)) throw new Error('2D expansion indexing failed');
     }
     const reduced = await gpu.reduce([null, parent, child], 'left');
-    if (reduced.some(value => value !== cpuResult(opening, 1).scores[0].score)) throw new Error('2D reduction indexing failed');
+    if (reduced.some((value, i) => i % 2 && (value | 0) !== cpuResult(opening, 1).scores[0].score)) throw new Error('2D reduction indexing failed');
     gpu.release(child); gpu.release(parent);
+    gpu.releaseSearch();
     self.postMessage({ report: { setupMs, checkedChildren, checkedLayers, fixtures,
       checks: checks.map(({ name, depth, nodes, status }) => ({ name, depth, nodes, status })), timings, deepTimings,
+      depthTen: { requestedDepth: 10, completedDepth: depthTen.depth, status: depthTen.status, nodes: depthTen.nodes,
+        setupMs, gpuMs: depthTenMs, peakGpuBytes: depthTen.peakGpuBytes, readbackBytes: depthTen.readbackBytes,
+        uploadBytes: depthTen.uploadBytes, memoryBudgetBytes: depthTen.memoryBudgetBytes },
       memoryStop: { depth: memoryStopped.depth, nextDepth: memoryStopped.nextDepth, nodes: memoryStopped.nodes,
         nextLayerNodes: memoryStopped.nextLayerNodes, requiredMiB: memoryStopped.requiredGpuBytes / 1024 / 1024 },
       twoDimensionalDispatch: { parents: 129, children: 516 } } });
   } catch (error) { self.postMessage({ error: error.message }); }
-  finally { gpu?.destroy(); }
+  finally { gpu?.destroy(); delete navigator.gpu; }
 };

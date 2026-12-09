@@ -1,29 +1,45 @@
 (() => {
-  const stride = 8;
   const types = ['leader', 'whale', 'dolphin', 'turtle', 'gold'];
-  const labels = ['"-"', ...['left', 'right'].flatMap(side => types.map(type => JSON.stringify(`${side}:${type}`)))];
 
-  function positionKey(words, offset = 0) {
-    const state = words[offset + 2];
-    const rows = [];
-    for (let row = 0; row < 3 + ((state >>> 15) & 1); row++) {
-      const cells = [];
-      for (let col = 0; col < 4; col++) {
-        const cell = row * 4 + col;
-        cells.push(labels[(words[offset + (cell >>> 3)] >>> ((cell & 7) * 4)) & 15]);
-      }
-      rows.push(`[${cells.join(',')}]`);
+  function historyHash(words, offset = 0) {
+    let hash = 2166136261;
+    for (let i = 0; i < 3; i++) hash = Math.imul(hash ^ words[offset + i], 16777619) >>> 0;
+    return hash;
+  }
+
+  function historyTable(history, maxBytes = Number.MAX_SAFE_INTEGER) {
+    if (!history || typeof history !== 'object' || Array.isArray(history)) throw new Error('重複局面歷史格式不正確。');
+    const entries = Object.entries(history);
+    let capacity = 2;
+    while (capacity < entries.length * 2) capacity *= 2;
+    const byteLength = capacity * 16;
+    if (byteLength > maxBytes) return { byteLength, words: null };
+    const words = new Uint32Array(capacity * 4);
+    for (const [key, count] of entries) {
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error('重複局面歷史次數必須為非負安全整數。');
+      const data = JSON.parse(key);
+      if (!Array.isArray(data) || data.length !== 5 || !Array.isArray(data[0])) throw new Error('重複局面歷史鍵格式不正確。');
+      const [board, left, right, turn, pending] = data;
+      const game = { rows: board.length, board: board.map(row => {
+        if (!Array.isArray(row)) throw new Error('重複局面歷史棋盤格式不正確。');
+        return row.map(cell => {
+          if (cell === '-') return null;
+          if (typeof cell !== 'string' || cell.split(':').length !== 2) throw new Error('重複局面歷史棋子格式不正確。');
+          const [side, type] = cell.split(':');
+          return { side, type };
+        });
+      }), reserves: { left, right }, turn, pending, result: null };
+      const position = PukaPosition.encodePosition(game);
+      if (PukaGame.positionKey(game) !== key) throw new Error('重複局面歷史鍵不是標準格式。');
+      if (!count) continue;
+      let slot = historyHash(position) % capacity;
+      let probes = 0;
+      while (words[slot * 4 + 3] && probes < capacity) { slot = (slot + 1) % capacity; probes++; }
+      if (probes === capacity) throw new Error('重複局面歷史表沒有空位。');
+      words.set(position.subarray(0, 3), slot * 4);
+      words[slot * 4 + 3] = Math.min(count, 3);
     }
-    const reserves = [0, 1].map(side => {
-      const pieces = [];
-      for (const type of [1, 2, 0]) {
-        const count = (state >>> ((side * 3 + type) * 2)) & 3;
-        for (let i = 0; i < count; i++) pieces.push(JSON.stringify(types[type + 1]));
-      }
-      return `[${pieces.join(',')}]`;
-    });
-    const pending = (state >>> 13) & 3;
-    return `[[${rows.join(',')}],${reserves[0]},${reserves[1]},"${state & 4096 ? 'right' : 'left'}",${pending ? JSON.stringify(pending === 1 ? 'left' : 'right') : 'null'}]`;
+    return { byteLength, words };
   }
 
   function actionCode(action) {
@@ -33,27 +49,6 @@
       : 4096 + (types.indexOf(action.piece) << 8) + (target << 4);
   }
 
-  function markRepetitions(words, layers, history) {
-    for (let offset = 0; offset < words.length; offset += stride) {
-      if (!words[offset + 7]) continue;
-      let count = (history[positionKey(words, offset)] || 0) + 1;
-      let parent = words[offset + 4];
-      // The root occurrence is already included in the real game's history.
-      for (let level = layers.length - 1; level > 0 && count < 3; level--) {
-        const ancestors = layers[level].words;
-        const index = parent * stride;
-        if (ancestors[index] === words[offset] && ancestors[index + 1] === words[offset + 1] &&
-            ancestors[index + 2] === words[offset + 2]) count++;
-        parent = ancestors[index + 4];
-      }
-      if (count >= 3) {
-        words[offset + 3] = 1 | (3 << 9) | (4 << 11);
-        words[offset + 6] = 0;
-      }
-      words[offset + 7] = 0;
-    }
-  }
-
   async function* search(source, depth, maxNodes, gpu) {
     if (!Number.isInteger(depth) || depth < 1 || depth > 50) throw new RangeError('模擬步數必須為 1 至 50。');
     if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new RangeError('搜尋節點上限必須是安全的正整數。');
@@ -61,12 +56,18 @@
     if (source.result) return { status: 'finished', nodes, ...completed };
     const actions = PukaSearch.actions(source);
     if (!actions.length) return { status: 'no-moves', nodes, ...completed };
-    const root = new Uint32Array(stride);
+    const root = new Uint32Array(8);
     root.set(PukaPosition.encodePosition(source));
-    const layers = [await gpu.upload(root)];
+    const layers = [];
     const memory = () => ({ memoryBudgetBytes: gpu.memoryBudgetBytes, gpuBytes: gpu.allocatedBytes,
-      peakGpuBytes: gpu.peakGpuBytes, layerCapacity: gpu.layerCapacity });
+      peakGpuBytes: gpu.peakGpuBytes, layerCapacity: gpu.layerCapacity, ...gpu.transfers });
     try {
+      const history = historyTable(source.history, gpu.memoryBudgetBytes);
+      const setupBytes = gpu.setupBytes(history.byteLength, actions.length);
+      if (setupBytes > gpu.memoryBudgetBytes) return { status: 'memory', nodes, ...completed, ...memory(),
+        phase: 'setup', requiredGpuBytes: setupBytes };
+      await gpu.prepare(history.words, actions.length);
+      layers.push(await gpu.upload(root));
       for (let ply = 1; ply <= depth; ply++) {
         const parent = layers.at(-1);
         const planningBytes = gpu.requiredBytes(parent);
@@ -83,11 +84,14 @@
         const child = await gpu.expand(parent, plan, ply, source.turn);
         layers.push(child);
         nodes += plan.total;
-        markRepetitions(child.words, layers.slice(0, -1), source.history);
-        await gpu.update(child);
+        await gpu.markRepetitions(layers);
         const values = await gpu.reduce(layers, source.turn);
         const byAction = new Map();
-        for (let i = 0; i < values.length; i++) byAction.set(layers[1].words[i * stride + 5], values[i]);
+        if (values.length !== actions.length * 2) throw new Error('GPU BFS 根走法數量不一致。');
+        for (let i = 0; i < values.length; i += 2) {
+          if (byAction.has(values[i])) throw new Error('GPU BFS 回傳重複的根走法。');
+          byAction.set(values[i], values[i + 1] | 0);
+        }
         const scores = actions.map(action => {
           const score = byAction.get(actionCode(action));
           if (!Number.isInteger(score)) throw new Error('GPU BFS 未回傳完整的根走法分數。');
@@ -100,8 +104,9 @@
       return { status: 'complete', nodes, ...completed, ...memory() };
     } finally {
       for (const layer of layers) gpu.release(layer);
+      gpu.releaseSearch();
     }
   }
 
-  globalThis.PukaGpuSearch = { search, positionKey, actionCode, markRepetitions };
+  globalThis.PukaGpuSearch = { search, historyHash, historyTable, actionCode };
 })();
