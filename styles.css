@@ -34,7 +34,7 @@
       --piece-right-border: #f0c38d;
       --target-bg: #d8f4df;
       --target-ink: #166534;
-      --direction-color: #b08b25;
+      --direction-color: #8a6913;
     }
     html[data-theme="dark"] {
       color-scheme: dark;

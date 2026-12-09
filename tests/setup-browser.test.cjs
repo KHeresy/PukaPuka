@@ -115,7 +115,8 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       const [r, g, b, alpha = 1] = marks.background.match(/[\d.]+/g).map(Number);
       const panel = marks.panel.match(/\d+/g).map(Number);
       const background = `rgb(${[r, g, b].map((value, i) => Math.round(value * alpha + panel[i] * (1 - alpha))).join(', ')})`;
-      assert.ok(contrast(marks.lineColor, background) >= 3, `${selector} direction lines contrast with the cell`);
+      const ratio = contrast(marks.lineColor, background);
+      assert.ok(ratio >= 3, `${selector} direction lines contrast with the cell: ${ratio.toFixed(2)}:1`);
       assert.match(await label(selector), new RegExp(`移動方向：${directions.join('、')}`));
     }
     async function center(selector) {
@@ -384,6 +385,8 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.equal(await evaluate("document.querySelectorAll('.cell .owner').length"), 0);
       await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
       await assertDirections('#cell-0-3', ['上', '左', '右', '下']);
+      await assertDirections('#cell-1-0', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
+      await assertDirections('#cell-2-0', ['上', '左', '右', '下']);
       await assertPieceBorders('#cell-0-0 .symbol', '#cell-0-3 .symbol');
     }
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
@@ -448,7 +451,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#cell-1-0');
     assert.equal(await evaluate("document.querySelector('#cell-1-1').classList.contains('target')"), true);
     assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), '+99999', 'Capture target shows its winning score');
-    assert.match(await label('#cell-1-1'), /右方隊長.*此行動分數 \+99999 分/);
+    assert.match(await label('#cell-1-1'), /右方隊長.*此行動分數，最高分目的地 \+99999 分/);
     await assertGreenTarget('#cell-1-1');
     await assertDirections('#cell-1-1', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
     const captureColors = await evaluate("({ background: getComputedStyle(document.querySelector('#cell-1-1')).backgroundColor, name: getComputedStyle(document.querySelector('#cell-1-1 .piece-name')).color })");
@@ -579,7 +582,10 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await touchDrag(await center('#setup-right-leader-1'), await center('#cell-1-3'));
     assert.match(await label('#cell-1-3'), /右方隊長/);
     await assertDirections('#cell-1-3', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
-    await touchDrag(await center('#cell-1-3'), await center('#cell-2-3'));
+    const touchSource = await center('#cell-1-3'), touchTarget = await center('#cell-2-3');
+    assert.equal(await evaluate(`document.elementFromPoint(${touchSource.x}, ${touchSource.y})?.closest('.cell')?.id`), 'cell-1-3');
+    assert.equal(await evaluate(`document.elementFromPoint(${touchTarget.x}, ${touchTarget.y})?.closest('.cell')?.id`), 'cell-2-3');
+    await touchDrag(touchSource, touchTarget);
     assert.match(await label('#cell-1-3'), /空浮台/);
     assert.match(await label('#cell-2-3'), /右方隊長/);
     await click('#clear-board');
