@@ -127,7 +127,7 @@ async function main() {
         byId('simulation-run').click();
         const status = await wait();
         if (!/GPU BFS 搜尋中/.test(status)) throw new Error('GPU was not used: ' + status);
-        const actual = Array.from(document.querySelectorAll('#simulation-results li span'), el => Number(el.textContent));
+        const actual = Array.from(document.querySelectorAll('#simulation-results li .simulation-result-score'), el => Number(el.textContent));
         const expected = step.value.scores.map(item => item.score);
         if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('GPU simulation scores differ from CPU');
         return { rows: game.rows, turn: game.turn, nodes: step.value.nodes, scores: actual.length, status };

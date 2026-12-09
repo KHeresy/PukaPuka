@@ -319,6 +319,95 @@ test('resident repetition orchestration includes history and ancestors but not s
   assert.equal(safeDraw[6], 0);
 });
 
+test('resident repetition follows alternating ancestors and excludes the root', async () => {
+  const game = engine.createGame(3);
+  const position = codec.encodePosition(game);
+  const make = opponent => {
+    const words = new Uint32Array(8);
+    words.set(position); words[2] ^= opponent ? 4096 : 0;
+    return words;
+  };
+  const ancestors = [make(false), make(true), make(false), make(true), make(false), make(true)];
+  async function mark(layers) {
+    const gpu = driver();
+    await gpu.prepare(bfs.historyTable({}).words, 1);
+    const child = make(false); child[7] = 1;
+    const uploaded = await Promise.all([...layers, child].map(value => gpu.upload(value.slice())));
+    await gpu.markRepetitions(uploaded);
+    const result = await gpu.inspect(uploaded.at(-1));
+    uploaded.forEach(value => gpu.release(value)); gpu.releaseSearch();
+    return result;
+  }
+  assert.equal((await mark(ancestors))[3], 1 | (3 << 9) | (4 << 11));
+  assert.equal((await mark(ancestors.slice(0, 4)))[3], 1, 'root is not counted again');
+});
+
+test('resident history compares full position words against string history', async () => {
+  for (const rows of [3, 4]) {
+    const game = engine.createGame(rows), positions = [];
+    for (let turn = 0; turn < 30 && !game.result; turn++) {
+      positions.push({ key: engine.positionKey(game), words: codec.encodePosition(game) });
+      const actions = cpu.actions(game);
+      if (!actions.length) break;
+      const action = actions[(turn * 17 + 3) % actions.length];
+      if (action.kind === 'move') engine.move(game, action.fromRow, action.fromCol, action.row, action.col);
+      else engine.drop(game, action.index, action.row, action.col);
+    }
+    const history = {};
+    positions.forEach((position, index) => { if (index % 3 !== 0) history[position.key] = index % 3; });
+    const grandparents = new Uint32Array(positions.length * 8);
+    const parents = new Uint32Array(positions.length * 8);
+    const children = new Uint32Array(positions.length * 8);
+    positions.forEach((position, index) => {
+      grandparents.set(positions[(index + 1) % positions.length].words, index * 8);
+      parents.set(position.words, index * 8); parents[index * 8 + 2] ^= 4096;
+      parents[index * 8 + 4] = index;
+      children.set(position.words, index * 8); children[index * 8 + 4] = index;
+      children[index * 8 + 6] = 123; children[index * 8 + 7] = index % 7 === 0 ? 0 : 1;
+    });
+    const gpu = driver();
+    await gpu.prepare(bfs.historyTable(history).words, 1);
+    const layers = await Promise.all([new Uint32Array(8), grandparents, parents, children].map(words => gpu.upload(words)));
+    await gpu.markRepetitions(layers);
+    const actual = await gpu.inspect(layers.at(-1));
+    positions.forEach((position, index) => {
+      const offset = index * 8;
+      const matches = positions[(index + 1) % positions.length].key === position.key;
+      const draw = index % 7 !== 0 && (history[position.key] || 0) + 1 + Number(matches) >= 3;
+      assert.equal(actual[offset + 3], draw ? 1 | (3 << 9) | (4 << 11) : position.words[3]);
+      assert.equal(actual[offset + 6], draw ? 0 : 123);
+      assert.equal(actual[offset + 7], 0);
+    });
+    layers.forEach(layer => gpu.release(layer)); gpu.releaseSearch();
+  }
+});
+
+test('resident history distinguishes all words including unsigned board bits', async () => {
+  const game = engine.createGame(4);
+  game.board = Array.from({ length: 4 }, () => Array(4).fill(null));
+  game.board[0][3] = { side: 'left', type: 'leader' };
+  game.board[1][0] = { side: 'left', type: 'gold' };
+  game.board[3][2] = { side: 'right', type: 'leader' };
+  game.board[3][3] = { side: 'right', type: 'gold' };
+  game.reserves.left = ['whale', 'whale']; game.reserves.right = ['dolphin', 'dolphin'];
+  game.turn = 'right'; game.pending = 'left';
+  assert.ok(codec.encodePosition(game)[1] >= 0x80000000);
+  const state = structuredClone(game); state.pending = null;
+  const second = structuredClone(game); second.board[2][0] = second.board[3][3]; second.board[3][3] = null;
+  const first = structuredClone(game); first.board[1][1] = first.board[1][0]; first.board[1][0] = null;
+  const children = new Uint32Array(4 * 8);
+  [game, state, second, first].forEach((value, index) => {
+    children.set(codec.encodePosition(value), index * 8); children[index * 8 + 7] = 1;
+  });
+  const gpu = driver();
+  await gpu.prepare(bfs.historyTable({ [engine.positionKey(game)]: 2 }).words, 1);
+  const root = await gpu.upload(new Uint32Array(8)), child = await gpu.upload(children);
+  await gpu.markRepetitions([root, child]);
+  const actual = await gpu.inspect(child);
+  assert.deepEqual([0, 1, 2, 3].map(index => (actual[index * 8 + 3] >>> 11) & 7), [4, 0, 0, 0]);
+  gpu.release(child); gpu.release(root); gpu.releaseSearch();
+});
+
 test('terminal frontiers complete a 50-ply request without inventing extra nodes', async () => {
   const game = engine.createGame(3);
   game.board = Array.from({ length: 3 }, () => Array(4).fill(null));

@@ -328,7 +328,16 @@ self.onmessage = async () => {
     const repeated = new Uint32Array(129 * 8);
     const opening = PukaGame.createGame(3);
     for (let i = 0; i < 129; i++) repeated.set(PukaPosition.encodePosition(opening), i * 8);
-    await gpu.prepare(PukaGpuSearch.historyTable({}).words, 129);
+    const history = {};
+    for (const action of PukaSearch.actions(opening)) {
+      const game = structuredClone(opening);
+      const valid = action.kind === 'move'
+        ? PukaGame.move(game, action.fromRow, action.fromCol, action.row, action.col)
+        : PukaGame.drop(game, action.index, action.row, action.col);
+      if (!valid) throw new Error('2D repetition reference move failed');
+      history[PukaGame.positionKey(game)] = 2;
+    }
+    await gpu.prepare(PukaGpuSearch.historyTable(history).words, 129);
     const parent = await gpu.upload(repeated);
     const plan = await gpu.plan(parent);
     const prefix = await gpu.inspect(parent, true);
@@ -340,6 +349,17 @@ self.onmessage = async () => {
     }
     const reduced = await gpu.reduce([null, parent, child], 'left');
     if (reduced.some((value, i) => i % 2 && (value | 0) !== cpuResult(opening, 1).scores[0].score)) throw new Error('2D reduction indexing failed');
+    await gpu.markRepetitions([parent, child]);
+    const drawn = await gpu.inspect(child);
+    for (let i = 0; i < 516; i++) {
+      if (drawn[i * 8 + 3] !== (1 | (3 << 9) | (4 << 11)) || drawn[i * 8 + 6] !== 0 || drawn[i * 8 + 7] !== 0) {
+        throw new Error('2D repetition marking failed');
+      }
+    }
+    const drawnReduced = await gpu.reduce([null, parent, child], 'left');
+    if (drawnReduced.some((value, i) => i % 2 && value !== 0)) throw new Error('2D repetition reduction failed');
+    const drawPlan = await gpu.plan(child);
+    if (drawPlan.total !== 0 || drawPlan.blocked) throw new Error('2D repetition results not terminal');
     gpu.release(child); gpu.release(parent);
     gpu.releaseSearch();
     self.postMessage({ report: { setupMs, checkedChildren, checkedLayers, fixtures,

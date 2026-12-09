@@ -18,11 +18,13 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     `--user-data-dir=${profile}`, pathToFileURL(join(__dirname, '..', 'index.html')).href
   ], { stdio: 'ignore' });
   const exited = new Promise(resolve => browser.once('exit', resolve));
-  let socket;
+  let spawnError, socket, executionError;
+  browser.once('error', error => { spawnError = error; });
   try {
     const portFile = join(profile, 'DevToolsActivePort');
     for (let i = 0; i < 100 && !existsSync(portFile); i++) {
-      if (browser.exitCode !== null) throw new Error(`Browser exited: ${browser.exitCode}`);
+      if (spawnError) throw spawnError;
+      if (browser.exitCode !== null && browser.exitCode !== 0) throw new Error(`Browser exited: ${browser.exitCode}`);
       await pause(100);
     }
     assert.ok(existsSync(portFile), 'Browser debugging port did not become available');
@@ -192,6 +194,8 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await click('#simulation-run');
     assert.match(await waitForSimulation(/模擬完成/), /GPU.*CPU/, 'File URLs explicitly fall back to CPU when a GPU worker cannot be created');
     assert.ok(await evaluate("document.querySelectorAll('#simulation-results li').length") > 0);
+    assert.equal(await evaluate("document.querySelectorAll('#simulation-results .best-move-star').length"), 1);
+    assert.equal(await evaluate("document.querySelector('#simulation-results li:first-child .best-move-star')?.textContent"), '★');
     assert.match(await evaluate("document.querySelector('#board-simulation-text').textContent"), /^完成 1 步 · 最佳 [+-]?\d+ 分$/);
     assert.equal(await evaluate("document.querySelector('#board-simulation-progress').hidden"), true);
     await evaluate("document.querySelector('#simulation-backend').value = 'cpu'; document.querySelector('#simulation-backend').dispatchEvent(new Event('change')); document.querySelector('#simulation-depth').value = '3'; document.querySelector('#simulation-depth').dispatchEvent(new Event('change'))");
@@ -240,6 +244,11 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       let step; do { step = iterator.next(); } while (!step.done);
       return step.value.scores;
     })()`);
+    const bestAction = expectedScores[0].action;
+    const bestName = bestAction.kind === 'move'
+      ? `#cell-${bestAction.fromRow}-${bestAction.fromCol}`
+      : `#reserve-left-${bestAction.index}`;
+    assert.equal(await evaluate(`document.querySelector('${bestName} .best-move-star')?.textContent`), '★');
     const formatScore = score => `${score > 0 ? '+' : ''}${score}`;
     const pieceActions = expectedScores.filter(({ action }) => action.kind === 'move' && action.fromRow === 1 && action.fromCol === 1);
     assert.equal(await evaluate("document.querySelector('#cell-1-1 .simulation-score').textContent"), formatScore(Math.max(...pieceActions.map(item => item.score))));
@@ -253,6 +262,14 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.equal(await evaluate(`document.querySelector('${selector} .simulation-score').textContent`), formatScore(score));
       assert.match(await label(selector), /此行動分數/);
     }
+    const bestPieceScore = Math.max(...pieceActions.map(item => item.score));
+    const bestPieceActions = pieceActions.filter(item => item.score === bestPieceScore);
+    for (const { action } of bestPieceActions) {
+      const target = `#cell-${action.row}-${action.col}`;
+      assert.equal(await evaluate(`document.querySelector('${target} .best-move-target-star')?.textContent`), '★');
+      assert.match(await label(target), /最高分目的地/);
+    }
+    assert.equal(await evaluate("document.querySelectorAll('.best-move-target-star').length"), bestPieceActions.length);
     assert.equal(await evaluate("document.querySelector('#cell-1-0 .simulation-score')"), null, 'Other pieces do not show best scores while selecting a destination');
     await click('#cell-1-2');
     assert.equal(await evaluate("document.querySelectorAll('#simulation-results li').length"), 0, 'Move invalidates manual results');
@@ -356,7 +373,6 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
         const cell = document.querySelector('#cell-2-0');
         const style = getComputedStyle(cell);
         return { background: style.backgroundColor, border: style.borderTopColor, borderStyle: style.borderTopStyle,
-          owner: getComputedStyle(cell.querySelector('.owner')).color,
           name: getComputedStyle(cell.querySelector('.piece-name')).color, enemy: getComputedStyle(document.querySelector('#cell-0-3')).backgroundColor };
       })()`);
       const [red, green, blue] = colors.background.match(/\d+/g).map(Number);
@@ -364,7 +380,8 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.notEqual(colors.background, colors.enemy);
       assert.equal(colors.borderStyle, 'double');
       assert.ok(contrast(colors.border, colors.background) >= 3);
-      for (const color of [colors.owner, colors.name]) assert.ok(contrast(color, colors.background) >= 4.5);
+      assert.ok(contrast(colors.name, colors.background) >= 4.5);
+      assert.equal(await evaluate("document.querySelectorAll('.cell .owner').length"), 0);
       await assertDirections('#cell-0-0', ['左上', '右上', '左下', '右下']);
       await assertDirections('#cell-0-3', ['上', '左', '右', '下']);
       await assertPieceBorders('#cell-0-0 .symbol', '#cell-0-3 .symbol');
@@ -389,7 +406,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
         const cell = document.querySelector('#cell-2-0'), style = getComputedStyle(cell);
         return { background: style.backgroundColor, panel: getComputedStyle(document.querySelector('.board-panel')).backgroundColor,
           outline: style.outlineColor, outlineStyle: style.outlineStyle,
-          owner: getComputedStyle(cell.querySelector('.owner')).color, name: getComputedStyle(cell.querySelector('.piece-name')).color,
+          name: getComputedStyle(cell.querySelector('.piece-name')).color,
           target: getComputedStyle(document.querySelector('#cell-2-1')).backgroundColor,
           movable: getComputedStyle(document.querySelector('#cell-1-0')).backgroundColor };
       })()`);
@@ -400,7 +417,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       assert.equal(selected.movable, selected.target, `${theme} movable pieces and targets share a green background`);
       assert.equal(selected.outlineStyle, 'solid');
       assert.ok(contrast(selected.outline, background) >= 3);
-      for (const color of [selected.owner, selected.name]) assert.ok(contrast(color, background) >= 4.5);
+      assert.ok(contrast(selected.name, background) >= 4.5);
       await assertDirections('#cell-2-0', ['上', '左', '右', '下']);
     }
     await click('#cell-2-1');
@@ -434,9 +451,8 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.match(await label('#cell-1-1'), /右方隊長.*此行動分數 \+99999 分/);
     await assertGreenTarget('#cell-1-1');
     await assertDirections('#cell-1-1', ['左上', '上', '右上', '左', '右', '左下', '下', '右下']);
-    const captureColors = await evaluate("({ background: getComputedStyle(document.querySelector('#cell-1-1')).backgroundColor, name: getComputedStyle(document.querySelector('#cell-1-1 .piece-name')).color, owner: getComputedStyle(document.querySelector('#cell-1-1 .owner')).color })");
+    const captureColors = await evaluate("({ background: getComputedStyle(document.querySelector('#cell-1-1')).backgroundColor, name: getComputedStyle(document.querySelector('#cell-1-1 .piece-name')).color })");
     assert.ok(contrast(captureColors.name, captureColors.background) >= 4.5);
-    assert.ok(contrast(captureColors.owner, captureColors.background) >= 4.5);
     await click('#cell-1-1');
     assert.deepEqual(await movableCells(), [], 'Finished games do not highlight movable pieces');
     assert.equal(await evaluate("document.querySelectorAll('.simulation-score').length"), 0, 'Finished games clear scores');
@@ -713,6 +729,11 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     for (const { action, score } of dropScores) {
       assert.equal(await evaluate(`document.querySelector('#cell-${action.row}-${action.col} .simulation-score').textContent`), formatScore(score), 'Duplicate reserve uses the shared piece-type scores');
     }
+    const bestDropActions = dropScores.filter(item => item.score === Math.max(...dropScores.map(candidate => candidate.score)));
+    for (const { action } of bestDropActions) {
+      assert.equal(await evaluate(`document.querySelector('#cell-${action.row}-${action.col} .best-move-target-star')?.textContent`), '★');
+    }
+    assert.equal(await evaluate("document.querySelectorAll('.best-move-target-star').length"), bestDropActions.length);
     assert.equal(await evaluate("document.querySelector('#reserve-left-0 .simulation-score')"), null);
     await click('#reserve-left-1');
     await evaluate(`window.Worker = class { postMessage(data) { window.scoreWorker = this; window.scoreRequest = data; } terminate() {} }`);
@@ -737,7 +758,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       }
       assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cell .simulation-score')).every(badge => {
         const score = badge.getBoundingClientRect();
-        return Array.from(badge.parentElement.querySelectorAll('.symbol, .piece-name, .owner')).every(element => {
+        return Array.from(badge.parentElement.querySelectorAll('.symbol, .piece-name')).every(element => {
           const other = element.getBoundingClientRect();
           return score.bottom <= other.top || other.bottom <= score.top || score.right <= other.left || other.right <= score.left;
         });
@@ -761,7 +782,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
         ] } })`);
         const styles = await evaluate(`(() => {
           const badge = document.querySelector('#cell-1-0 .simulation-score');
-          const listScore = document.querySelector('#simulation-results li span');
+          const listScore = document.querySelector('#simulation-results li .simulation-result-score');
           return [badge, listScore].map(element => ({ text: element.textContent, color: getComputedStyle(element).color,
             background: getComputedStyle(element === badge ? element : document.querySelector('.simulation-panel')).backgroundColor,
             neutral: getComputedStyle(element.parentElement).color }));
@@ -790,14 +811,22 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.equal(await evaluate("document.querySelector('#cell-2-0 .simulation-score').classList.contains('score-negative')"), true);
     await evaluate('window.Worker = window.originalWorker');
     assert.deepEqual(exceptions, []);
+  } catch (error) {
+    executionError = error;
+    throw error;
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ id: 99999, method: 'Browser.close' }));
       await Promise.race([exited, pause(5000)]);
       socket.close();
+      await pause(1000);
     }
-    if (browser.exitCode === null) browser.kill();
-    await exited;
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (browser.exitCode === null && !spawnError) browser.kill();
+    if (!spawnError) await exited;
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); }
+    catch (error) {
+      if (!executionError) throw error;
+      console.error('Browser profile cleanup failed:', error);
+    }
   }
 });
