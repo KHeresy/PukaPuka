@@ -39,6 +39,12 @@
         <button id="return-piece" type="button">放回上方</button>
         <button id="clear-board" type="button">清空棋盤</button>
         <button id="start-setup" class="primary" type="button">以此盤面開始</button>
+        <form id="setup-position-form" class="setup-position-form" aria-label="以局面代碼設定盤面" novalidate>
+          <label for="setup-position-input">貼上代碼</label>
+          <input id="setup-position-input" name="position" type="text" required maxlength="256" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" enterkeyhint="done">
+          <button id="apply-setup-position" class="primary" type="submit">套用</button>
+          <p id="setup-position-error" class="setup-position-error" role="status" aria-atomic="true" hidden></p>
+        </form>
       </div>
     </section>
     <div class="status" aria-live="polite" aria-atomic="true"><p id="status"></p><p id="hint" class="muted"></p></div>

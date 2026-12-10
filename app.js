@@ -17,6 +17,8 @@
       const size = document.getElementById('size');
       const undoButton = document.getElementById('undo');
       const setupTools = document.getElementById('setup-tools');
+      const setupPositionInput = document.getElementById('setup-position-input');
+      const setupPositionError = document.getElementById('setup-position-error');
       const eraseCell = document.getElementById('erase-cell');
       const newGameDialog = document.getElementById('new-game-dialog');
       const positionPanel = document.getElementById('position-panel');
@@ -374,6 +376,40 @@
         game = PukaGame.createGame(Number(size.value)); game.board.forEach(row => row.fill(null));
         selected = null; editing = true; setupMessage = ''; setupPiece = null;
         newGameDialog.close(); updateSetupSelection(); render();
+      });
+      setupPositionInput.addEventListener('input', () => {
+        setupPositionInput.setCustomValidity('');
+        setupPositionInput.setAttribute('aria-invalid', 'false');
+        setupPositionInput.removeAttribute('aria-describedby');
+        setupPositionError.hidden = true;
+        setupPositionError.textContent = '';
+      });
+      document.getElementById('setup-position-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (!editing) return;
+        let opening;
+        try {
+          opening = PukaPosition.asOpening(PukaPosition.fromText(setupPositionInput.value).game);
+        } catch (error) {
+          if (!(error instanceof PukaPosition.PositionError)) throw error;
+          setupPositionError.textContent = `無法套用：${error.message}`;
+          setupPositionError.hidden = false;
+          setupPositionInput.setCustomValidity(error.message);
+          setupPositionInput.setAttribute('aria-invalid', 'true');
+          setupPositionInput.setAttribute('aria-describedby', 'setup-position-error');
+          setupPositionInput.focus();
+          return;
+        }
+        setupPositionInput.setCustomValidity('');
+        setupPositionInput.setAttribute('aria-invalid', 'false');
+        setupPositionInput.removeAttribute('aria-describedby');
+        setupPositionError.hidden = true;
+        setupPositionError.textContent = '';
+        endDrag();
+        game = opening.game; editing = true; selected = null; setupPiece = null;
+        size.value = String(game.rows);
+        setupMessage = '已套用局面代碼，請確認棋子後開始對局。';
+        updateSetupSelection(); render();
       });
       document.getElementById('clear-board').addEventListener('click', () => {
         game.board.forEach(row => row.fill(null)); setupPiece = null; setupMessage = '已清空棋盤，夥伴區保持不變。'; updateSetupSelection(); render();

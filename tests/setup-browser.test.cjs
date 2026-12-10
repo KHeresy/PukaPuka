@@ -746,7 +746,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     const selectPresetCategory = category => evaluate(`(() => { const select = document.querySelector('#preset-category'); select.value = ${JSON.stringify(category)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await selectPresetCategory('normal');
     for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
-    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#preset-position option'), option => [option.value, option.textContent])"), [['', '選擇棋面'], ...Array.from({ length: 10 }, (_, index) => [`normal-${index + 1}`, `Normal ${index + 1}`])], 'Normal presets load from JSON');
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#preset-position option'), option => [option.value, option.textContent])"), [['', '選擇棋面'], ...Array.from({ length: 15 }, (_, index) => [`normal-${index + 1}`, `Normal ${index + 1}`])], 'Normal presets load from JSON');
     assert.equal(await evaluate("document.querySelector('#preset-message').hidden"), true, 'Loading presets does not show status messages');
     await selectPresetCategory('challenge');
     for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
@@ -851,6 +851,19 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     await pastePosition(fourRowPosition);
     await click('#setup');
     const emptyOpening = await positionText();
+    await evaluate(`(() => { const input = document.querySelector('#setup-position-input'); input.value = ${JSON.stringify(fourRowPosition)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await click('#apply-setup-position');
+    const importedOpening = await evaluate(`PukaPosition.toText(PukaPosition.asOpening(PukaPosition.fromText(${JSON.stringify(fourRowPosition)}).game).game, { editing: true })`);
+    assert.equal(await positionText(), importedOpening, 'Applying a position code converts it to an editable opening');
+    assert.equal(await evaluate("document.querySelector('#setup-tools').hidden === false && document.querySelector('#size').value === '4'"), true, 'Applying a code restores setup mode and its board size');
+    assert.match(await evaluate("document.querySelector('#status').textContent"), /已套用局面代碼/);
+    await evaluate("(() => { const input = document.querySelector('#setup-position-input'); input.value = 'PUKA1-invalid'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    await click('#apply-setup-position');
+    assert.equal(await positionText(), importedOpening, 'Invalid setup codes leave the board unchanged');
+    assert.equal(await evaluate("document.querySelector('#setup-position-input').getAttribute('aria-invalid')"), 'true');
+    assert.match(await evaluate("document.querySelector('#setup-position-error').textContent"), /無法套用/);
+    await evaluate(`(() => { const input = document.querySelector('#setup-position-input'); input.value = ${JSON.stringify(fourRowPosition)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    assert.equal(await evaluate("document.querySelector('#setup-position-error').hidden && document.querySelector('#setup-position-input').getAttribute('aria-invalid') === 'false'"), true, 'Editing the code clears validation feedback');
     await pastePosition(fourRowPosition);
     await click('#load-position');
     assert.equal(await positionText(), fourRowPosition);
@@ -864,6 +877,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.match(await evaluate("document.querySelector('#status').textContent"), /各須有一名隊長/);
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 600, deviceScaleFactor: 1, mobile: true });
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'Encoding fields do not overflow mobile layout');
+    assert.equal(await evaluate("(() => { const form = document.querySelector('#setup-position-form').getBoundingClientRect(); return form.left >= 0 && form.right <= innerWidth; })()"), true, 'Setup code form fits a narrow viewport');
 
     await evaluate("document.querySelector('#size').value = '3'");
     await click('#setup');

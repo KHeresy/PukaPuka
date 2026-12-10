@@ -36,7 +36,7 @@ npx http-server . -p 8080 -c-1
 
 ### 預設棋面資料
 
-新增棋面時，將項目加入 `presets/normal.json` 或 `presets/challenge.json` 的 `positions` 陣列。每個項目需有唯一的 `id`、顯示用 `name`，以及有效且尚未進入開局編輯模式或終局狀態的 `PUKA1-...` 局面代碼 `position`。目前一般類別提供 Normal 1–10；挑戰類別提供 4 × 3 與 4 × 4 標準開局。沒有棋面的分類可使用空陣列。
+新增棋面時，將項目加入 `presets/normal.json` 或 `presets/challenge.json` 的 `positions` 陣列。每個項目需有唯一的 `id`、顯示用 `name`，以及有效且尚未進入開局編輯模式或終局狀態的 `PUKA1-...` 局面代碼 `position`。沒有棋面的分類可使用空陣列。
 
 ## 棋盤操作與規則
 

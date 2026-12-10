@@ -16,7 +16,7 @@ test('preset JSON contains valid, unique starting positions', () => {
     assert.equal(data.category, category);
     assert.ok(Array.isArray(data.positions));
     const expectedIds = category === 'normal'
-      ? Array.from({ length: 10 }, (_, index) => `normal-${index + 1}`)
+      ? Array.from({ length: 15 }, (_, index) => `normal-${index + 1}`)
       : ['standard-4x3', 'standard-4x4'];
     assert.deepEqual(data.positions.map(preset => preset.id), expectedIds);
     const ids = new Set();

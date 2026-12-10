@@ -50,6 +50,31 @@
       "id": "normal-10",
       "name": "Normal 10",
       "position": "PUKA1-00740390218600000000000001000000"
+    },
+    {
+      "id": "normal-11",
+      "name": "Normal 11",
+      "position": "PUKA1-04081307026900000000000001000000"
+    },
+    {
+      "id": "normal-12",
+      "name": "Normal 12",
+      "position": "PUKA1-30090180426700000000000001000000"
+    },
+    {
+      "id": "normal-13",
+      "name": "Normal 13",
+      "position": "PUKA1-42670003018900000000000001000000"
+    },
+    {
+      "id": "normal-14",
+      "name": "Normal 14",
+      "position": "PUKA1-23604108007900000000000001000000"
+    },
+    {
+      "id": "normal-15",
+      "name": "Normal 15",
+      "position": "PUKA1-21040079036800000000000001000000"
     }
   ]
 }
