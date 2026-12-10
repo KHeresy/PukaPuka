@@ -88,7 +88,7 @@ test('simulation settings persist and storage failures remain usable', { skip: !
     await send('Runtime.enable');
     await send('Page.enable');
     for (let i = 0; i < 100 && !await evaluate("document.readyState === 'complete' && !!window.PukaGame"); i++) await pause(100);
-    assert.equal(await evaluate("document.querySelector('h1 .version').textContent"), 'v0.2.0');
+    assert.equal(await evaluate("document.querySelector('h1 .version').textContent"), 'v0.3.0');
     const defaultPosition = await evaluate("document.getElementById('current-position').value");
     await evaluate(`(() => {
       document.getElementById('cell-1-1').click();

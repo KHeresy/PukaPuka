@@ -133,6 +133,12 @@ async function main() {
         return { rows: game.rows, turn: game.turn, nodes: step.value.nodes, scores: actual.length, status };
       };
       window.confirm = () => true;
+      const loadPosition = encoded => {
+        byId('new-game-open').click();
+        byId('position-input').value = encoded;
+        byId('load-position').click();
+        if (byId('current-position').value !== encoded || byId('new-game-dialog').open) throw new Error('Could not load GPU test position');
+      };
       depth.value = '2'; change(depth);
       gpu.checked = true; change(gpu);
       const checks = [await compare()];
@@ -140,7 +146,7 @@ async function main() {
       byId('cell-' + first.fromRow + '-' + first.fromCol).click();
       byId('cell-' + first.row + '-' + first.col).click();
       checks.push(await compare());
-      byId('size').value = '4'; byId('restart').click();
+      loadPosition(PukaPosition.toText(PukaGame.createGame(4)));
       checks.push(await compare());
       const gpuMemory = byId('simulation-gpu-memory'), nodes = byId('simulation-nodes');
       if (gpuMemory.disabled) throw new Error('GPU memory configuration is disabled in GPU mode');
@@ -175,13 +181,11 @@ async function main() {
       tactical.reserves.right = ['dolphin'];
       tactical.turn = 'right';
       const encoded = PukaPosition.toText(tactical);
-      byId('position-input').value = encoded;
-      byId('load-position').click();
-      if (byId('current-position').value !== encoded) throw new Error('Could not load tactical GPU test position');
+      loadPosition(encoded);
       checks.push(await compare());
       byId('simulation-live').click();
       await wait();
-      backend.value = 'cpu'; change(backend);
+      gpu.checked = false; change(gpu);
       const cpuStatus = await wait();
       if (/GPU BFS 搜尋中/.test(cpuStatus)) throw new Error('Changing backend did not restart live search');
       if (!gpuMemory.disabled || !byId('simulation-memory').hidden) throw new Error('CPU mode retained GPU memory controls or metrics');

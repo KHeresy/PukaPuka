@@ -81,15 +81,17 @@
     button:hover { border-color: var(--cp-accent); }
     button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--cp-accent); outline-offset: 2px; }
     .shell { max-width: 76rem; margin: auto; padding: 2rem 1rem 4rem; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.5rem; }
+     header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 37rem); grid-template-areas: "brand tools"; align-items: end; gap: 1rem; margin-bottom: .5rem; }
+    .header-brand { grid-area: brand; min-inline-size: 0; }
+    .header-tools { grid-area: tools; display: grid; gap: .5rem; min-inline-size: 0; }
     .eyebrow { color: var(--cp-accent); font-size: .8rem; font-weight: 700; letter-spacing: .12em; }
     h1 { margin: .15rem 0; font-size: clamp(1.8rem, 1.2rem + 2vw, 2.6rem); }
     .version { color: var(--cp-text-muted); font-size: .5em; font-weight: 400; white-space: nowrap; }
     h2, h3, p { margin-top: 0; }
     .subtitle, .muted { color: var(--cp-text-muted); }
     .subtitle { margin-bottom: 0; }
-    .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .controls select, .controls button { padding: .5rem .75rem; }
+     .controls { position: relative; display: flex; flex-wrap: nowrap; gap: .5rem; align-items: center; justify-content: flex-end; }
+    .controls > button, .position-panel > summary { padding: .5rem .75rem; white-space: nowrap; }
     .controls button:disabled { opacity: .6; cursor: not-allowed; }
     .setup-tools { padding: .8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-surface); }
     .setup-tools[hidden] { display: none; }
@@ -167,9 +169,16 @@
     .drag-target { outline: 3px solid var(--cp-accent); outline-offset: -3px; background: var(--cp-accent-soft); }
     .simulation-panel { margin-top: 1rem; padding: 1rem; border: 1px solid var(--cp-border); border-radius: 1rem; background: var(--cp-surface); }
     .simulation-panel h2 { font-size: 1rem; margin-bottom: .5rem; }
-    #simulation-settings-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; margin: auto; padding: 1.25rem; border: 1px solid var(--cp-border-strong); border-radius: 1rem; background: var(--cp-surface); color: var(--cp-text); box-shadow: var(--cp-shadow); }
-    #simulation-settings-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgba(0, 0, 0, .55); }
-    #simulation-settings-dialog:modal { overscroll-behavior: contain; }
+    #simulation-settings-dialog, #new-game-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; margin: auto; padding: 1.25rem; border: 1px solid var(--cp-border-strong); border-radius: 1rem; background: var(--cp-surface); color: var(--cp-text); box-shadow: var(--cp-shadow); }
+    #simulation-settings-dialog::backdrop, #new-game-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgba(0, 0, 0, .55); }
+    #simulation-settings-dialog:modal, #new-game-dialog:modal { overscroll-behavior: contain; }
+    .new-game-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+    .new-game-row label, .new-game-label { flex: none; font-weight: 700; white-space: nowrap; }
+    #new-game-dialog input, #new-game-dialog select { max-width: 100%; min-height: 2.75rem; padding: .5rem; }
+    #position-input { flex: 1 1 3rem; min-width: 3rem; }
+    #new-game-dialog .new-game-row button { flex: none; padding: .5rem .75rem; white-space: nowrap; }
+    #position-error:not([hidden]) { margin-top: .5rem; }
+    #new-game-dialog input[aria-invalid="true"] { border: 2px solid var(--cp-danger); }
     .simulation-settings-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
     .simulation-settings-header h1 { margin: 0; font-size: 1.35rem; }
     .simulation-settings-header button { min-width: 2.75rem; padding: .35rem; font-size: 1.4rem; line-height: 1; }
@@ -196,28 +205,31 @@
     .simulation-panel li { overflow-wrap: anywhere; }
     .best-move-star { margin-inline-end: .3em; color: var(--best-move-star); text-shadow: 0 0 3px var(--best-move-star-glow), 0 0 7px var(--best-move-star-glow); }
     .best-move-target-star { position: absolute; inset-block-start: .15rem; inset-inline-end: .2rem; z-index: 1; margin: 0; font-size: 1.1rem; line-height: 1; pointer-events: none; }
-    .position-panel { margin-top: 1rem; padding: 1rem; border: 1px solid var(--cp-border); border-radius: 1rem; background: var(--cp-surface); }
-    .position-panel summary { cursor: pointer; font-weight: 700; }
-    .position-content { padding-top: .75rem; }
-    .position-panel label { display: block; font-weight: 700; margin-bottom: .25rem; }
-    .position-panel textarea { display: block; width: 100%; min-width: 0; padding: .6rem; resize: vertical; font-family: Consolas, monospace; overflow-wrap: anywhere; }
-    .position-import { margin-top: .75rem; }
-    .position-import > summary { width: fit-content; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); }
-    .position-import > summary:hover { border-color: var(--cp-accent); }
-    .position-panel form { margin-top: .75rem; }
-    .position-panel p { margin-bottom: .5rem; }
-    .position-panel textarea[aria-invalid="true"] { border: 2px solid var(--cp-danger); }
-    .position-error { color: var(--cp-danger); margin-top: .5rem; }
+    .position-panel > summary { display: flex; align-items: center; min-height: 2.75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); cursor: pointer; list-style: none; }
+    .position-panel > summary::-webkit-details-marker { display: none; }
+    .position-panel > summary:hover { border-color: var(--cp-accent); }
+     .position-content { position: absolute; z-index: 5; top: calc(100% + .4rem); right: 0; width: min(25rem, 100%); padding: .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); box-shadow: var(--cp-shadow); }
+    .position-content label { display: block; font-weight: 700; }
+    .position-content input { width: 100%; min-width: 0; min-height: 2.75rem; padding: .5rem; font-family: Consolas, monospace; }
     .position-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
-    .position-actions button { min-height: 3rem; padding: .5rem .75rem; }
+    .position-actions button { padding: .5rem .75rem; }
+    .position-error { color: var(--cp-danger); margin: 0; }
     #position-message { margin: .5rem 0 0; }
     .guide { margin-top: 1rem; }
     .guide summary { cursor: pointer; font-weight: 700; }
     .guide-content { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; padding-top: 1rem; }
     .guide h3 { margin-bottom: .3rem; font-size: 1rem; }
     .guide p { margin-bottom: .5rem; }
+    @media (max-width: 64rem) {
+      header { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "tools"; }
+      .header-tools { width: 100%; max-inline-size: 42rem; justify-self: end; }
+    }
     @media (max-width: 42rem) {
       .shell { padding: 1rem .5rem 2rem; }
+      .controls { gap: .25rem; }
+      .controls > button, .position-panel > summary { padding-inline: .45rem; }
+      .new-game-row { gap: .25rem; }
+      #new-game-dialog select { padding-inline: .25rem; }
       .arena { grid-template-columns: minmax(3.6rem, 1fr) minmax(0, 4fr) minmax(3.6rem, 1fr); gap: .25rem; }
       .panel, .board-panel { padding: .4rem; }
       .panel h2 { font-size: .8rem; }
