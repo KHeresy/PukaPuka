@@ -92,11 +92,13 @@
       </div>
       <p id="position-error" class="position-error" role="status" hidden></p>
     </form>
-    <div class="new-game-row" role="group" aria-label="預設局面">
-      <span class="new-game-label">預設局面</span>
-      <select id="preset-category" aria-label="預設局面分類（尚未提供）" disabled><option>無分類</option></select>
-      <select id="preset-position" aria-label="預設局面（尚未提供）" disabled><option>無局面</option></select>
+    <div class="new-game-row" role="group" aria-label="預設棋面">
+      <label for="preset-category">預設棋面</label>
+      <select id="preset-category" aria-label="預設棋面分類"><option value="">選擇分類</option><option value="normal">一般</option><option value="challenge">挑戰</option></select>
+      <select id="preset-position" aria-label="棋面" aria-busy="false" disabled><option value="">選擇棋面</option></select>
+      <button id="preset-load" class="primary" type="button" disabled>載入</button>
     </div>
+    <p id="preset-message" class="position-error" role="status" aria-live="polite" hidden></p>
     <div class="new-game-row" id="custom-game-option">
       <label for="size">自行設定</label>
       <select id="size"><option value="3">4 × 3</option><option value="4">4 × 4</option></select>

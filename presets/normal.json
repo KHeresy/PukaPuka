@@ -1,0 +1,55 @@
+{
+  "category": "normal",
+  "positions": [
+    {
+      "id": "normal-1",
+      "name": "Normal 1",
+      "position": "PUKA1-00031060300900000000000001000000"
+    },
+    {
+      "id": "normal-2",
+      "name": "Normal 2",
+      "position": "PUKA1-70680099100000000000000001000000"
+    },
+    {
+      "id": "normal-3",
+      "name": "Normal 3",
+      "position": "PUKA1-00901003006000001000000001000000"
+    },
+    {
+      "id": "normal-4",
+      "name": "Normal 4",
+      "position": "PUKA1-10600000200400000000000001000000"
+    },
+    {
+      "id": "normal-5",
+      "name": "Normal 5",
+      "position": "PUKA1-00000087019600001101000001000000"
+    },
+    {
+      "id": "normal-6",
+      "name": "Normal 6",
+      "position": "PUKA1-10870200009600001400000001000000"
+    },
+    {
+      "id": "normal-7",
+      "name": "Normal 7",
+      "position": "PUKA1-21000480030600001100000001000000"
+    },
+    {
+      "id": "normal-8",
+      "name": "Normal 8",
+      "position": "PUKA1-20670480130000001000000001000000"
+    },
+    {
+      "id": "normal-9",
+      "name": "Normal 9",
+      "position": "PUKA1-01060009007800001500000001000000"
+    },
+    {
+      "id": "normal-10",
+      "name": "Normal 10",
+      "position": "PUKA1-00740390218600000000000001000000"
+    }
+  ]
+}

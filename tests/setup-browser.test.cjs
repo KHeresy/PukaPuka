@@ -2,10 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
-const { get } = require('node:http');
+const { createServer, get } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { pathToFileURL } = require('node:url');
 
 const browserPath = process.env.PUKA_BROWSER_PATH;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,14 +19,38 @@ const readJson = port => new Promise((resolve, reject) => {
     });
   }).on('error', reject);
 });
+const projectFiles = new Map([
+  ['/index.html', ['index.html', 'text/html']], ['/styles.css', ['styles.css', 'text/css']],
+  ['/theme.js', ['theme.js', 'text/javascript']], ['/game-engine.js', ['game-engine.js', 'text/javascript']],
+  ['/position-codec.js', ['position-codec.js', 'text/javascript']], ['/simulation-search.js', ['simulation-search.js', 'text/javascript']],
+  ['/simulation-ui.js', ['simulation-ui.js', 'text/javascript']], ['/simulation-worker.js', ['simulation-worker.js', 'text/javascript']],
+  ['/gpu-evaluator.js', ['gpu-evaluator.js', 'text/javascript']], ['/gpu-bfs.js', ['gpu-bfs.js', 'text/javascript']],
+  ['/gpu-search.js', ['gpu-search.js', 'text/javascript']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/presets/normal.json', ['presets', 'normal.json', 'application/json']],
+  ['/presets/challenge.json', ['presets', 'challenge.json', 'application/json']]
+]);
 
 test('custom setup works with clicks, keyboard, mouse and touch', { skip: !browserPath, timeout: 30000 }, async () => {
   assert.ok(existsSync(browserPath), 'PUKA_BROWSER_PATH must point to a Chromium browser');
   assert.equal(typeof WebSocket, 'function', 'Node.js must provide WebSocket');
   const profile = mkdtempSync(join(tmpdir(), 'pukapuka-browser-test-'));
+  const projectRoot = join(__dirname, '..');
+  const server = createServer((request, response) => {
+    const file = projectFiles.get(new URL(request.url, 'http://localhost').pathname);
+    if (!file) { response.writeHead(404).end(); return; }
+    try {
+      const contents = readFileSync(join(projectRoot, ...file.slice(0, -1)));
+      response.writeHead(200, { 'Content-Type': `${file.at(-1)}; charset=utf-8`, 'Cache-Control': 'no-store' });
+      response.end(contents);
+    } catch (error) {
+      response.writeHead(500).end(error.message);
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/index.html`;
   const browser = spawn(browserPath, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`, pathToFileURL(join(__dirname, '..', 'index.html')).href
+    `--user-data-dir=${profile}`, url
   ], { stdio: 'ignore' });
   const exited = new Promise(resolve => browser.once('exit', resolve));
   let spawnError, socket, executionError;
@@ -44,7 +67,7 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     let page;
     for (let i = 0; i < 100 && !page; i++) {
       const targets = await readJson(port);
-      page = targets.find(target => target.type === 'page' && target.url.startsWith('file:'));
+      page = targets.find(target => target.type === 'page' && target.url === url);
       if (!page) await pause(100);
     }
     assert.ok(page, 'Game page did not open');
@@ -715,12 +738,51 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
     assert.equal(await evaluate("document.querySelector('#new-game-dialog').matches(':modal')"), true);
     assert.equal(await evaluate("document.querySelectorAll('#new-game-dialog details').length"), 0, 'New-game choices are always expanded');
     const newGameRows = () => evaluate("Array.from(document.querySelectorAll('#new-game-dialog .new-game-row'), row => { const boxes = Array.from(row.children, el => el.getBoundingClientRect()); const centers = boxes.map(box => box.top + box.height / 2); const bounds = row.getBoundingClientRect(); return { name: row.firstElementChild.textContent, width: bounds.width, widths: boxes.map(box => box.width), visible: Array.from(row.children, el => el.checkVisibility()).every(Boolean), centerGap: Math.max(...centers) - Math.min(...centers), fits: boxes.every(box => box.left >= bounds.left - 1 && box.right <= bounds.right + 1) }; })");
-    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#new-game-dialog .new-game-row'), row => row.firstElementChild.textContent)"), ['局面代碼', '預設局面', '自行設定']);
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#new-game-dialog .new-game-row'), row => row.firstElementChild.textContent)"), ['局面代碼', '預設棋面', '自行設定']);
     for (const row of await newGameRows()) assert.ok(row.visible && row.centerGap < 2 && row.fits, 'Each desktop option is visible on one line');
-    assert.equal(await evaluate("document.querySelector('#preset-category').disabled && document.querySelector('#preset-position').disabled"), true, 'Preset selectors are reserved for future content');
+    assert.equal(await evaluate("!document.querySelector('#preset-category').disabled && document.querySelector('#preset-position').disabled"), true, 'Categories are enabled and the dependent selector waits for a category');
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#preset-category option'), option => option.value)"), ['', 'normal', 'challenge']);
+    assert.equal(await evaluate("document.querySelector('#preset-message').hidden && document.querySelector('#preset-load').disabled && document.querySelector('#preset-position').getAttribute('aria-busy') === 'false'"), true, 'No preset status message is shown before loading');
+    const selectPresetCategory = category => evaluate(`(() => { const select = document.querySelector('#preset-category'); select.value = ${JSON.stringify(category)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await selectPresetCategory('normal');
+    for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#preset-position option'), option => [option.value, option.textContent])"), [['', '選擇棋面'], ...Array.from({ length: 10 }, (_, index) => [`normal-${index + 1}`, `Normal ${index + 1}`])], 'Normal presets load from JSON');
+    assert.equal(await evaluate("document.querySelector('#preset-message').hidden"), true, 'Loading presets does not show status messages');
+    await selectPresetCategory('challenge');
+    for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#preset-position option'), option => [option.value, option.textContent])"), [['', '選擇棋面'], ['standard-4x3', '標準開局（4 × 3）'], ['standard-4x4', '標準開局（4 × 4）']], 'Challenge presets load from JSON');
+    await evaluate("(() => { const select = document.querySelector('#preset-position'); select.value = 'standard-4x4'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    assert.equal(await evaluate("document.querySelector('#preset-load').disabled"), false, 'Selecting a preset enables the explicit load action');
+    await evaluate('window.confirm = () => false');
+    await click('#preset-load');
+    assert.equal(await evaluate("document.querySelector('#new-game-dialog').open && document.querySelector('#size').value === '3'"), true, 'Canceling a preset leaves the current game unchanged');
+    assert.equal(await evaluate("document.querySelector('#preset-message').hidden"), true, 'Canceling a preset does not show a status message');
+    await evaluate('window.confirm = () => true');
+    await click('#preset-load');
+    assert.equal(await evaluate("document.querySelector('#new-game-dialog').open === false && document.querySelector('#size').value === '4' && document.querySelector('#current-position').value === 'PUKA1-02700160038004900080000001000000'"), true, 'Applying a preset starts the selected position');
+    await evaluate("(() => { const action = PukaSearch.actions(PukaPosition.fromText(document.querySelector('#current-position').value).game).find(action => action.kind === 'move'); document.querySelector('#cell-' + action.fromRow + '-' + action.fromCol).click(); document.querySelector('#cell-' + action.row + '-' + action.col).click(); })()");
+    await click('#restart');
+    assert.equal(await evaluate("document.querySelector('#current-position').value"), 'PUKA1-02700160038004900080000001000000', 'Restart restores the selected preset');
+    await click('#new-game-open');
+    await evaluate("(() => { const select = document.querySelector('#preset-position'); select.value = 'standard-4x3'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await click('#preset-load');
+    assert.equal(await evaluate("document.querySelector('#size').value === '3' && document.querySelector('#current-position').value === 'PUKA1-02804169037000000000000001000000'"), true, 'The 4 × 3 preset can also be applied');
+    await click('#new-game-open');
+    await selectPresetCategory('challenge');
+    for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
+    assert.equal(await evaluate("!document.querySelector('#preset-position').disabled && document.querySelector('#preset-position').options.length === 3 && document.querySelector('#preset-message').hidden"), true, 'Loading a category with positions does not show a status message');
+    await evaluate("window.originalPresetFetch = window.fetch; window.fetch = () => Promise.reject(new Error('network unavailable'))");
+    await selectPresetCategory('normal');
+    for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
+    assert.equal(await evaluate("!document.querySelector('#preset-message').hidden && document.querySelector('#preset-message').textContent === '無法載入棋面：network unavailable'"), true, 'Loading errors remain visible');
+    await evaluate('window.fetch = window.originalPresetFetch');
+    await selectPresetCategory('normal');
+    for (let i = 0; i < 100 && await evaluate("document.querySelector('#preset-position').getAttribute('aria-busy') === 'true'"); i++) await pause(20);
     assert.equal(await evaluate("document.querySelector('#size').checkVisibility()"), true);
     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#size option'), el => el.textContent)"), ['4 × 3', '4 × 4']);
     await click('#new-game-close');
+    await pastePosition(savedPosition);
+    await click('#load-position');
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
     await click('#position-panel summary');
     const mobilePositionLayout = await evaluate("(() => { const panel = document.querySelector('.position-content').getBoundingClientRect(); const tools = document.querySelector('.header-tools').getBoundingClientRect(); const status = document.querySelector('.status').getBoundingClientRect(); const boxes = [...document.querySelector('.controls').children].map(el => el.getBoundingClientRect()); return { left: panel.left, right: panel.right, viewportWidth: innerWidth, documentWidth: document.documentElement.scrollWidth, rowGap: Math.max(...boxes.map(box => box.top)) - Math.min(...boxes.map(box => box.top)), statusGap: status.top - tools.bottom }; })()");
@@ -929,5 +991,6 @@ test('custom setup works with clicks, keyboard, mouse and touch', { skip: !brows
       if (!executionError) throw error;
       console.error('Browser profile cleanup failed:', error);
     }
+    await new Promise(resolve => server.close(resolve));
   }
 });

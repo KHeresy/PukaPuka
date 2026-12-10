@@ -24,9 +24,15 @@
       const positionInput = document.getElementById('position-input');
       const positionError = document.getElementById('position-error');
       const positionMessage = document.getElementById('position-message');
+      const presetCategory = document.getElementById('preset-category');
+      const presetPosition = document.getElementById('preset-position');
+      const presetLoad = document.getElementById('preset-load');
+      const presetMessage = document.getElementById('preset-message');
       let game = PukaGame.createGame(Number(size.value)), selected = null, editing = false, setupMessage = '', setupPiece = null;
       let startingPosition = PukaPosition.toText(game, { editing });
       let drag = null;
+      let presetRequest = 0;
+      let loadedPresets = [];
       const simulation = PukaSimulation.create(() => ({ game, editing }), updateSimulationScores);
 
       function updateSimulationScores(scores) {
@@ -389,6 +395,69 @@
       });
       document.getElementById('new-game-open').addEventListener('click', () => { positionPanel.open = false; newGameDialog.showModal(); });
       document.getElementById('new-game-close').addEventListener('click', () => newGameDialog.close());
+      presetCategory.addEventListener('change', async () => {
+        const request = ++presetRequest;
+        const category = presetCategory.value;
+        loadedPresets = [];
+        presetPosition.replaceChildren(new Option('選擇棋面', ''));
+        presetPosition.disabled = true;
+        presetPosition.setAttribute('aria-busy', String(Boolean(category)));
+        presetLoad.disabled = true;
+        presetMessage.textContent = '';
+        presetMessage.hidden = true;
+        if (!category) {
+          return;
+        }
+        const paths = { normal: 'presets/normal.json', challenge: 'presets/challenge.json' };
+        try {
+          const path = paths[category];
+          if (!path) throw new Error('未知的棋面分類。');
+          const response = await fetch(path);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          if (request !== presetRequest) return;
+          if (data?.category !== category || !Array.isArray(data.positions)) throw new Error('JSON 分類或 positions 格式不正確。');
+          const ids = new Set();
+          const names = new Set();
+          loadedPresets = data.positions.map(item => {
+            if (!item || typeof item.id !== 'string' || !item.id.trim() || typeof item.name !== 'string' || !item.name.trim() || typeof item.position !== 'string') {
+              throw new Error('每個棋面都必須有 id、name 和 position。');
+            }
+            if (ids.has(item.id) || names.has(item.name)) throw new Error('棋面 id 與名稱不可重複。');
+            ids.add(item.id);
+            names.add(item.name);
+            const decoded = PukaPosition.fromText(item.position);
+            if (decoded.editing || decoded.game.result) throw new Error(`「${item.name}」必須是尚未開始的對局局面。`);
+            return { id: item.id, name: item.name, position: item.position };
+          });
+          presetPosition.replaceChildren(new Option('選擇棋面', ''));
+          for (const preset of loadedPresets) presetPosition.add(new Option(preset.name, preset.id));
+          presetPosition.disabled = loadedPresets.length === 0;
+          presetLoad.disabled = true;
+          presetPosition.setAttribute('aria-busy', 'false');
+        } catch (error) {
+          if (request !== presetRequest) return;
+          loadedPresets = [];
+          presetPosition.replaceChildren(new Option('選擇棋面', ''));
+          presetLoad.disabled = true;
+          presetPosition.setAttribute('aria-busy', 'false');
+          presetMessage.textContent = `無法載入棋面：${error.message}`;
+          presetMessage.hidden = false;
+        }
+      });
+      presetPosition.addEventListener('change', () => {
+        presetLoad.disabled = !loadedPresets.some(item => item.id === presetPosition.value);
+      });
+      presetLoad.addEventListener('click', () => {
+        const preset = loadedPresets.find(item => item.id === presetPosition.value);
+        if (!preset) return;
+        if (!window.confirm(`載入「${preset.name}」會取代目前盤面並清除對局紀錄，是否繼續？`)) return;
+        const initial = PukaPosition.fromText(preset.position);
+        endDrag(); game = initial.game; editing = false; selected = null; setupPiece = null; setupMessage = '';
+        startingPosition = PukaPosition.toText(game, { editing });
+        size.value = String(game.rows);
+        newGameDialog.close(); updateSetupSelection(); render();
+      });
       document.addEventListener('click', event => { if (!positionPanel.contains(event.target)) positionPanel.open = false; });
       positionPanel.addEventListener('keydown', event => {
         if (event.key === 'Escape' && positionPanel.open) { positionPanel.open = false; positionPanel.querySelector('summary').focus(); }

@@ -1,0 +1,15 @@
+{
+  "category": "challenge",
+  "positions": [
+    {
+      "id": "standard-4x3",
+      "name": "標準開局（4 × 3）",
+      "position": "PUKA1-02804169037000000000000001000000"
+    },
+    {
+      "id": "standard-4x4",
+      "name": "標準開局（4 × 4）",
+      "position": "PUKA1-02700160038004900080000001000000"
+    }
+  ]
+}

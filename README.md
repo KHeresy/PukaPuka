@@ -31,7 +31,12 @@ npx http-server . -p 8080 -c-1
 - `gpu-bfs.js`、`gpu-search.js`：GPU BFS 展開、路徑重複判斷、回推及容量控制。
 - `simulation-search.js`、`simulation-worker.js`、`simulation-ui.js`：CPU 棋步搜尋、背景執行與介面。
 - `app.js`：畫面呈現與操作。
+- `presets\normal.json`、`presets\challenge.json`：一般及挑戰預設棋面清單。
 - `tests\`：遊戲規則與瀏覽器操作測試。
+
+### 預設棋面資料
+
+新增棋面時，將項目加入 `presets/normal.json` 或 `presets/challenge.json` 的 `positions` 陣列。每個項目需有唯一的 `id`、顯示用 `name`，以及有效且尚未進入開局編輯模式或終局狀態的 `PUKA1-...` 局面代碼 `position`。目前一般類別提供 Normal 1–10；挑戰類別提供 4 × 3 與 4 × 4 標準開局。沒有棋面的分類可使用空陣列。
 
 ## 棋盤操作與規則
 
@@ -122,7 +127,7 @@ WebGPU 或背景執行緒不可用時會明確提示並改用 CPU；GPU 運行�
 ## 測試
 
 ```powershell
-node --test tests\game.test.cjs tests\position-codec.test.cjs tests\simulation-search.test.cjs tests\gpu-search.test.cjs tests\simulation-worker.test.cjs
+node --test tests\game.test.cjs tests\position-codec.test.cjs tests\simulation-search.test.cjs tests\gpu-search.test.cjs tests\simulation-worker.test.cjs tests\presets.test.cjs
 ```
 
 若要執行瀏覽器操作及模擬設定保存測試，請使用提供 `WebSocket` 的 Node.js，並指定本機 Chromium 系列瀏覽器的執行檔，例如：
